@@ -18,7 +18,7 @@
 | 待办 | 会话日志 `todo/write` 事件 | 取最后一条快照 |
 | 团队任务 | 会话日志 `team/task` 事件 | 权威快照，带 `status`；按 `task.id` 取 `revision` 最大的一条 |
 | 任务归属（`stage` / `waitingOn`） | 插件现算，不落盘 | 只吃结构化事实：`team/task` 的 `status` / `blockedBy` / 事件时间 + 全局活跃成员数。**不读消息文本**。宿主不给「等人回答」「投递失败」这两个信号，那两种如实返回 `unknown`，不猜 |
-| 成员存活 | 会话日志 `team/member` 事件 | `phase` = provisioning / active / ended |
+| 在线团队 | `subagents.rootOf()`、`namesOf()` 与 `agents.list()` | 按实时运行树分组，成员名优先使用 `name`。历史记录仍支持 `team/member` |
 
 ## 岗位能力与使用
 
@@ -38,14 +38,18 @@ Lead 在新任务开始时先通过 `codenow({ action: "role", id: "chief-engine
 
 - **协同** — 19 个岗位卡片（层级、职责、可交接对象）
 - **群聊** — 选会话，看真人消息与助手回复的时间线。首次读取最新 50 条并定位到底部，向上每次加载 50 条更早记录（游标取当前已加载消息里最小的 `seq`）；标题显示当前会话与已加载条数，向上阅读时可点「回到最新」。切会话或刷新时在飞的旧请求会被丢弃，不会串进新列表。
-- **会话头部** — 一个「AI 团队」按钮，点开看每个正在干活的岗位、所属主智能体及其模型；没人在跑时按钮隐藏
+- **会话头部** — 点击「AI 团队」查看该会话所属团队的 Lead、专家及当前选中的模型。没有专家时会显示空状态。
 - **任务** — 当前待办快照 + 团队任务（带状态列与**归属列**，`deleted` 的不显示）+ 协同动作流水（spawn / send_message / 任务增删）。归属列回答「这件事现在卡在谁身上」：`等你验收` / `等上游` / `进行中` / `未开始` / `疑似停摆（推测）` / `未知`，`等你验收` 的行置顶加粗，标题上会顶出「等你处理 N」。它**只吃结构化字段**（见「数据来源」），不从消息文本猜；旧版 Host 没有这个字段时该列显示 `-`
 - **缓存** — 缓存读 / 写与命中率
 - **用量** — 总览（`totals`，全量口径）、30 个自然日趋势、按 provider/model 明细（按 cost 降序，带 `costCny`）。趋势窗口以**本地今天**为锚回溯 30 个自然日，账本没记录的日子标 `missing` 留空（不连点作弊）——账本最后一条是昨天时，今天照样出现在窗口末尾并标 `missing`
 
 页面可见时每 8 秒更新；同一会话已有状态请求未结束时复用该请求。群聊刷新相同日志时保留已加载消息和阅读位置；新消息进入时维持当前窗口条数，移出最早记录，避免自动更新无限累积消息。主动加载更早记录会扩大窗口，切换会话后重新从最新 50 条开始。
 
-群聊与任务读取失败时保留当前会话上次成功的内容，并显示错误及重试入口；切换会话立即隐藏上一会话的内容。浅色界面沿用极源冷白侧栏与暖白主区，Logo 从母版 `D:/Users/16520/Pictures/jy.png` 等比派生并内嵌于客户端。
+群聊与任务读取失败时保留当前会话上次成功的内容，并显示错误及重试入口；切换会话立即隐藏上一会话的内容。界面跟随宿主切换中性浅色与石墨深色主题，蓝色仅用于交互强调。Logo 从母版 `D:/Users/16520/Pictures/jy.png` 等比派生并内嵌于客户端。
+
+桌面采用窄侧栏导航，首席岗位独立展示，专家岗位按网格排列；窄宿主面板自动切成顶部导航和单列内容。各页签提供独立标题与说明，会话选择和搜索均有可见标签。运行环境可展开查看，存在待配置项时在折叠状态下仍显示提示；安装操作保留在展开后的详情中。
+
+导航支持方向键、Home/End 与可见键盘焦点，页签方向随面板宽度更新。明暗主题沿用统一的表面色、边框及语义色；导航、页头和团队弹层采用半透明毛玻璃，正文卡片保持清晰的实体表面。不支持背景模糊或设置减少透明度时，相关表面回退为不透明背景；遵循减少动态效果偏好。窄屏表格在各自区域内滚动，保留完整列与分页。
 
 ## 子会话回收
 
@@ -107,7 +111,7 @@ Lead 在新任务开始时先通过 `codenow({ action: "role", id: "chief-engine
 
 ## 自主协作
 
-项目状态落盘在 `<dshHome>/storages/codenow-autonomy/state.v1.json`（任务与单次执行分开记录，换人、重试、宿主重启都不丢任务）。`state` 载荷里多一个 `autonomy` 字段，面板据此区分「等内部」和「等你」。
+项目状态按根会话保存到 `<dshHome>/storages/codenow-autonomy/<session-id>/state.v1.json`。`state` 返回的 `autonomy` 字段供面板显示项目进度。`side`、`rewind` 和普通分支各自管理项目，只有 `subagent` 沿所属团队查找项目。
 
 自动接续走宿主真实的 agent 唤醒通道，不是往对话里定时追加：插件每 8 秒读一次项目状态与派生子会话的尾事件，当某个子会话的尾巴是 `turn/end` 且这条结果还没投递过，就用 `agent.followup({id, role:'user', content, source:{kind:'agent-message', form:'relay', senderSessionId}})` 让 Lead 开新一轮，并把 `<root>:<childId>:<lastSeq>` 作为键记进投递表（对象形态，带 messageId / attempts / status / retryAt）避免重复唤醒。投递状态机是 `sending → sent → consumed`（失败落 `unknown` 或 `failed`）：`sending` 超过 90 秒、`unknown`/`failed` 退避到期且尝试次数未满 3 次时会**复用同一个 messageId** 重试（宿主按 id 去重，重试不会变成第二次唤醒）；`sent` 只证入箱、`consumed` 只证宿主已领取，两者都不表示任务完成。以下情况一律不唤醒：没有开放项目、已被用户叫停、Lead 正在跑、没有新的子会话结果。
 
@@ -131,7 +135,7 @@ codenow({ action: "roles" })                    # 全部岗位摘要（frontmatt
 codenow({ action: "role", id: "wechat-h5-engineer" }) # 微信 H5 岗位全文：页面、JS-SDK、授权回跳与真机验证
 codenow({ action: "role", id: "security-engineer" })   # 岗位全文：标题行 + `_common.md` + 整份 MD 原文（含 YAML frontmatter 里的 execution / 审批项等），首行是 `# 显示名（id v版本 · 级别）`
 codenow({ action: "setup" })                    # 只读检测：内置技能 / MCP 桥 / Blender addon 装没装
-codenow({ action: "project", op: "status" })    # 项目状态；op 另有 open / task / verify / ask / next / deliver / stop / resume
+codenow({ action: "project", project: { op: "status" } })  # 查看当前项目状态
 ```
 
 `state` 里的 `roles` 只有元数据（不含正文、不含磁盘路径），要全文就调 `role`——别把 19 份全文塞进一次 `state`。
@@ -153,20 +157,59 @@ Host 端 RPC 前缀 `/codenow`，端点 `state` / `live` / `chat` / `tasks` / `s
 
 ## 宿主版本兼容
 
-插件同时适配 2026-11 之前与之后的 DSH，判定都写在代码里，不靠配置：
+CodeNow 0.5.6 适配 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)、[DSH 0.3.0-rc.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3) 与 [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)。插件沿用宿主提供的服务与 React，升级插件无需更改 DSH 发布通道或迁移会话。
+
+### 0.3.0-rc.4 适配（2026-12-18）
+
+- **差异极小**。rc.3 → rc.4 各包 `package.json` 只把版本/依赖版本串改成 `0.3.0-rc.4`；非 `package.json` 文件有变化的只有 10 个包：
+  - 仅版本/构建标签字符串：`dsh-client-modules`（commit）、`dsh-client-ui-connectors`、`dsh-client-ui-settings-account`、`dsh-client-ui-settings-general`、`dsh-client-ui-sidebar`、`dsh-timeline`、`dsh-exec-host`（daemon 注释）；
+  - `dsh-cua-windows`：原生二进制按 rc.4 重建（`cua-helper.json` 的 buildKey / commit 改变）；
+  - `dsh-client-ui-tool`：`shellCall` 改为 `(block, parsed)` 并新增 `terminalSendCall`，只影响宿主自己的工具卡片渲染；
+  - `dsh-tool-bash`：`description` 参数改为可选，未传时不再写 `content`。
+- **插件无需改逻辑**。插件依赖的宿主服务（`dsh-tools`、`dsh-system-prompt`、`dsh-agent`、`dsh-agent-team`、`dsh-web-app`、`dsh-host-webserver`、`dsh-client-connection`、`dsh-scope` 等）的 `lib/` 与 rc.3 逐字节一致；`chat` 预设的 `allow` 白名单、`conversation.session.header.actions` / `sidebar.panellist` 插槽均不变。插件不读 `bash` 的 `description`，也不调用 `dsh-client-ui-tool` / `dsh-cua-windows`，这些改动都影响不到插件。
+- 本次未改插件逻辑、未新增断言（自检仍 26 项全过）；rc.3 的工具可见性守卫等行为在 rc.4 上继续成立。
+
+### 0.3.0-rc.3 适配（2026-12-16）
+
+- **工具白名单**。rc.3 的 `chat` 预设新增 `tool-registry-native` 的 `allow`（只放行 `web_search` / `web_fetch`）和 `optional-working-directory-context`，该预设会话的 scope 链解析不到 `codenow` 工具。插件注入的「多 AI 协同」提示段改为先查 `tools.get('codenow', scope)`：看不到工具（或工具服务不可用）就不注入，不把派活指令讲给用不到它的会话。
+- **不靠预设名**。可见性判断走 scope 链解析，不读预设名或 allow 列表；rc.2 上所有会话都能看到 `codenow`，行为不变。
+
+本次用 rc.3 的 `dsh-scope` / `dsh-tools` 模块验证了 scope 链（`scopeChainOf(agent)` 含 generation 层）、`selectRoot` 选中 allow 过滤后的 root、`tools.get('codenow', agentScope)` 为 `undefined`、无 root 时抛 `ToolRegistryUnavailableError`；自检新增一条断言。
+
+### 0.3.0-rc.2 适配（2026-12-15）
+
+- **会话归属**。实时身份由宿主的子智能体服务确认。读取历史记录时，仅将 `origin: "subagent"` 视作团队子会话。侧聊、撤回后的新会话和普通分支不会混入原团队的任务、接续和回收。
+- **任务分配**。派工工具只返回成员名时，把返回值填入 `project.task.owner`。插件从当前 Lead 的直属名册补齐 ID，并核对成员归属。传入 `childSessionId: null` 可解绑，省略该字段则保留已有绑定。重名时需选择未使用的名称。
+- **目录和模型**。建立项目时按根会话已提交的工作目录解析相对路径，后续沿用建项目录。「AI 团队」优先显示当前模型，离线投影先看待生效的选择，再看上次使用的模型。
+- **主题**。工作台和团队弹窗优先使用 DSH 解析后的深浅色，跟随系统或手动选择，不另存一份主题设置。
+
+本次用 RC2 桌面版随附的官方模块验证了 43 项宿主行为与 13 项任务关联行为。浏览器加载同版 React、插槽核心与实际插件，覆盖键盘、窄屏、主题切换、错误恢复和刷新。另在 0.3.0-alpha.1 和 0.2.2-rc.3 上各验证了 12 项 RPC 行为。未调用付费模型或启动完整桌面窗口。
+
+### 0.3.0-alpha.1 适配记录（2026-12-12）
+
+- **认证**：新版 `WebServer` 在 `auth: 'required'` 的路由回调中传入已认证 `Peer`；插件只接受 `principal.kind === 'owner'`。rc.5 未传入 Peer 时使用 `connection.admit(req)`；缺少认证能力返回 503，不再可选调用已移除的 `requestRejection()`。保留 CodeNow 自有的 1 MiB 请求体限制。
+- **RPC 错误**：所有失败结果统一为 `{ok:false, error:{code,message,details:{}}}`，符合两版官方客户端的解码契约，避免正常业务错误因解码失败而触发 HTTP 回退重发。请求同时校验 `type`、`rpcId` 和与 URL 一致的 `method`。
+- **Agent 与 SessionData**：插件一直通过 `ctx.agents.list()` 读取存活 Agent，自动接续使用实例 `followup()`，未调用被移除的工厂方法。新版将状态注册迁到 `SessionData`，磁盘检查点仍为 `record.rows.<key>.val`，当前读取无需迁移会话。
+- **客户端**：继续使用宿主共享的 React 与三个原有插槽；按新版 React 19 与插槽迁移指南核对，未引入额外 React 副本。本轮未在完整 Desktop 窗口中验收 UI。
+
+用两版官方 `Cordis`、`WebServer`、`HostConnectionService` 与官方客户端发送真实本地 HTTP 请求验证：新版 19 项、rc.5 18 项全部通过。测试仅挂载必要宿主服务，认证凭据和插件写入均放在临时环境，不代表完整 Desktop、真实账号登录或模型派工已验证。
+
+新版 DSH CLI 声明的 Node 要求为 `^24.22.3 || >=26.13.1`；本轮最终验收使用校验过官方 SHA256 的 Node `24.22.3`。桌面版使用自己的内置运行时；本次没有修改全局 Node 或 DSH 安装。
+
+其余能力按形状和实际服务判定：
 
 | 能力 | 新宿主（2026-11 起） | 旧宿主 |
 |---|---|---|
 | 会话投影 | `{version:7, record:{identity, rows}}`，字段都在 `rows.<名字>.val` 下 | **只认形状不认版本号**：先取 `record.rows.*.val`，取不到退回顶层同名字段；v8/v9 只要还是这个形状就能读，实测 v7 / v9 / 旧版三种样本解析一致（投影兼容性自检） |
-| 团队身份 | 服务只剩 `isEnabled / createTask / getTask / listTasks / updateTask`，**没有** `membership / listMembers`；改为按会话 `parentSession` 判 teammate / lead，名字取父会话投影里的 `subagentCatalog.label` | 先用 `tryMembership` |
+| 团队身份 | `subagents.rootOf()` 区分独立会话与团队后代，`namesOf()` 返回成员实际名称 | 无运行树接口时保留 `tryMembership` 和日志识别 |
 | 派活通道 | `subagent` / `subagent_fork`（`spawn_teammate` 服务端已不存在） | 若提供 `spawn_teammate` 则沿用 |
-| 团队协作开关 | `agentTeam.isEnabled(caller)`（同步）；开＝注入「必须派活」，关＝注入「按需」，读不到按关闭处理 | 无此开关，一律按需 |
+| 团队协作开关 | `agentTeams.isEnabled(caller)`，开启时注入强制派活，关闭时按需 | 服务不可用时读取投影，未知时按需 |
 | 会话日志 | 仍为 `session.v3.jsonl.zstd` / `session.v4.jsonl.zstd`，帧格式未变 | 同 |
 | 账本 | 仍是 `<dshHome>/storages/cost-meter/ledger.json`，顶层 `days` 累加 | 同 |
 
-投影里现成可用的字段（插件按需读，缺失一律降级为空，不猜）：`title`、`modelSelection.lastUsed`、`agentPreset`、`workingDirectory`、`costUsage.totals`、`subagentCatalog.head.values[]`（含 `childId` / `label` / `mode`）。
+插件按需读取 `title`、`modelSelection.pending`、`modelSelection.lastUsed`、`costUsage` 和 `subagentCatalog` 等投影。名册沿 `head.previous` 读取历史分块，按 `childId` 查找成员名，旧名册缺少 `name` 时才使用 `label`。
 
-身份判定的边界：磁盘上根本不存在的会话返回 `null`（不猜成 lead，避免陌生人拿 Lead 权限）；旧宿主的 `tryMembership` 若存在且返回身份，仍以它为准。
+宿主拒绝确认实时身份时，插件拒绝访问项目且不注入岗位策略。仅在缺少运行树接口时使用旧版身份服务或会话日志。
 
 ## 自检
 
@@ -174,17 +217,44 @@ Host 端 RPC 前缀 `/codenow`，端点 `state` / `live` / `chat` / `tasks` / `s
 node index.js
 ```
 
-跑 23 条真断言，每条落三态 `ok` / `skip` / `FAIL`：岗位 MD 全文与交接契约、公共规范 `_common.md` 逐字节前置到每份岗位全文（等值校验，外加 5 类变异必须被拒且拒绝位置要对；并断言它没混进岗位列表）、按帧切分与旧 magic 切分逐字节一致（会话正在被追加时降级为 `skip`，不当失败）、截断到第二帧头必须报「断帧」、清扫判据（**用真实磁盘上的派生子会话驱动，不再伪造任何样本**）、干跑真实数据打印候选数与排除理由分布、`session/end-seed` 不算收尾证据（挑一个**真实**以它收尾的会话断言 `tailSettled === false`）、岗位标签精确匹配、`sessions` / `chat` 入参契约、大文件尾部解码与全量解码逐字节一致、`state` 载荷可构造、语言分段按身份分流（Lead 中文 / teammate 纯 ASCII 英文 / 其余不注入）、任务 stage 只吃结构化字段（7 类映射逐一断言、活跃成员数拿不到时不许判停摆、首扫间隔 ≥600 秒）、项目状态可读写且版本可识别（坏文件不猜）、自动接续只在该唤醒时唤醒（叫停 / 去重 / Lead 忙 / 无项目四种情况逐一断言）、复核结论与阶段映射来自真实记录而不是猜（并断言自证会被拒绝）、投递恢复只重试该重试的（`sending` 超窗 / 退避到期 / 尝试上限 / `sent` 与 `consumed` 永不重试，重试复用同一 messageId）、团队身份按会话父子判定（旧宿主先用 tryMembership；新宿主已移除该 API，改为「会话 header 有 parentSession → teammate，名字取父会话投影里的 subagentCatalog.label；没有 → lead；磁盘上不存在的会话返回 null，绝不猜成 lead」）、派活强度跟随团队协作开关（开＝必须至少派 1 个子智能体；关＝允许零个 teammate；除派活段外两版注入文本逐字相同）。汇总行形如 `codenow 自检：23 通过 / 0 跳过 / 0 失败`，**只有判成 FAIL 才**让退出码非 0（skip 不计入分母）。全程只读，不移动任何目录、不写 boot log、派活通道指向宿主真实提供的工具（`subagent` / `subagent_fork` / `wait_agent` 必须被识别，首选通道不能是旧宿主的 `spawn_teammate`）。
+共 26 项，覆盖岗位与公共规范、会话日志、标题投影、会话分页、团队身份与分支隔离、模型选择、任务阶段、独立复核、解绑、自动接续、投递恢复、回收判据和工具可见性。自检只读用户会话，涉及写入的检查在独立临时目录中运行并清理。`FAIL` 会使进程以非零状态退出，`skip` 表示缺少相应样本。
 
-新增两项回归：所有真实会话的首事件快路径必须与完整头部窗口一致；扫描元数据不得读取标题投影，分页只能加载返回行的标题。断言并入现有自检，不另外保留临时测试脚本。
+另有三项回归：所有真实会话的首事件快路径必须与完整头部窗口一致；扫描元数据不得读取标题投影，分页只能加载返回行的标题；新版 Peer 与 rc.5 准入都必须检查身份，未知认证能力不得放行，RPC 错误必须含 `details`。断言并入现有自检，不另外保留临时测试脚本。
 
 清扫判据那条只对**真实存在**的派生子会话做断言：真实候选里不允许出现「在跑 / 父会话还在 / 非 one-shot / 尾巴没收尾」的任何一条。真实数据碰不到的判据分支会单独打印 `未验证：<分支>（真实数据未覆盖）`，**既不算通过也不算失败**——它只说明这几条路径在当前机器上没法被真实样本验证，别当成已验证。
 
+## 源码结构、构建与测试
+
+源码在 `src/`（TypeScript），产物 `index.js` / `client.js` 在根目录由 esbuild 生成并随包提交，宿主仍直接加载这两个产物：
+
+```
+src/
+  host/        # main.ts 装配；rpc.ts 协议；session.ts 会话读取；payloads/usage/coordination/policy/
+               # sweep/autonomy/project/setup/selfcheck.ts；native.ts 原生加载器
+  client/      # index.ts：面板与 5 个页签（UI 原样迁移）
+native/
+  codenow-core/   # Rust crate（napi-rs，Node-API）：readSessionLines / readSessionLinesStrict
+  prebuilds/<platform>-<arch>/codenow-core.node
+tests/         # node --test：会话解码、原生差分、策略注入、协调投影、自主协作
+bench/         # 可复现基准：node bench/bench.mjs [--iterations N]
+scripts/build.mjs  # esbuild 打包 host（ESM）与 client（IIFE）
+```
+
+```bash
+npm run typecheck   # tsc --noEmit
+npm run build       # 重新生成 index.js / client.js
+npm run selfcheck   # node index.js（26 项自检，只读）
+npm test            # node --test（41 项单测）
+npm run bench       # 基准（只读真实 ~/.dsh）
+```
+
+原生核心（Rust）：`native/codenow-core` 用 napi-rs 实现会话日志的整段解压、行扫描与事件类型预筛，其余逻辑仍在 JS/TS。开关 `CODENOW_NATIVE=auto|0|1`：`auto`（默认）存在且 ABI 匹配就加载，否则回退 JS；`0` 强制 JS；`1` 强制原生（失败仍回退并在 `~/.dsh/codenow-boot.log` 留痕）。`.node` 缺失、加载失败或 ABI 不符都不阻塞宿主。原生模块更新后需重启宿主（Windows 上已加载的 `.node` 不能覆盖，构建产物先写临时文件再替换）。
+
 ## 生效方式
 
-- 改 `client.js`（bundle 内容）：**刷新页面**即可，不必重启 DSH。
-- 改 `index.js`（Host 半边）：profile 的 `patchReload: live` 会**重新 import 并重跑 `apply()`**，触发方式是在 `cordis.patch.yml` 里留一行改动（该文件末尾已有一串 `# reload …` 注释，就是这个用途）。否则要等下次重启 DSH。
-- 改 `package.json` / `cordis.patch.yml` 的结构（`dsh.profile.bundles`、`insert` 名单）：属启动图，需重启。
+- 当前桌面 Profile 通过 `link:` 指向本项目。下次启动或重启 DSH 并刷新工作台，即可加载 CodeNow 0.5.6。
+- 新版启用 HMR 时，profile 重新组合会识别链接包文件的变化并重载；仅编辑源码是否自动触发，取决于 HMR `root` 是否监听该目录。不要仅凭 `patchReload: live` 推断源码已经生效，也不需要为了本次更新修改其他插件的配置。
+- 如需确认加载，查看 `~/.dsh/codenow-boot.log` 的新时间戳与加载路径。本轮未主动重启用户的 DSH，也未触发其自动派工或会话回收。
 
 重载成功时 `~/.dsh/codenow-boot.log` 会连续写出一串：`module evaluated` → `apply start` → `route registered on /codenow` → `sweep timer armed (180s) first=600s` → `tool registered` → `team services ready` → `system prompt section registered`。缺哪一行就是卡在哪一步。
 
@@ -207,18 +277,18 @@ node index.js
 - `chat` 走「尾部解码」：文件大于 4 MB 时从尾巴往前解压，攒够条数就停（一次最多回读 8 MB，攒不够就继续往前扩）；解压失败或撞上半帧会记一行 `chat tail decode FAILED` 并回落全量解码，结果一样、只是慢。日志的**消息密度**很低（本机最大那个会话 20.8 MB / 169 条消息），所以要一次取到很早的消息时仍然要读完整份文件——`limit` 给 50 是 150 ms 级，给 200 会退化到 500 ms 级。
 - `chat` / `tasks` 有一次结果缓存（按 `mtime:size` 的 stamp 失效，各留 8 条，`before` 也进 key）。搬迁或清理隔离区后缓存整体清空，不会给出搬迁前的旧结果。
 
-### 0.2.2-rc.5（已实测）
+### 0.2.2-rc.5（历史验证）
 
-在 0.2.2-rc.5（@deepseek-ai/dsh-desktop-runtime@0.2.2-rc.5）上核对过的事实：
+旧版完整宿主核对记录保留如下；2026-12-12 另补了 18 项隔离接口回归，未重新执行真实模型任务。
 
 | 面 | rc.5 现状 | 插件处置 |
 |---|---|---|
-| 派活工具 | dsh-base 仍注册 `toolName: subagent` / `subagent_fork`，服务端无 spawn_teammate | 策略首选 subagent |
-| 团队服务 | dsh-agent-team 仍有 isEnabled(caller)（写 	eam/mode 事件），仍无 membership/tryMembership/listMembers | isEnabled 优先，缺失时按 parentSession + 投影 subagentCatalog 判定 |
-| 团队任务工具 | 	eam_task_create/list/get/update 四个 | 任务板仍解压日志 	eam/task，投影 gentTeam.val.tasks 作权威值 |
-| 会话投影 | 仍为 {version:7, record:{identity{formatVersion:4}, rows}}（实测 284 份全是 v7） | projectionValue 只认形状 |
-| Agent 通道 | gent-loop 的 ollowup/steer/inject 均在 | 自动接续继续用 ollowup |
-| 插槽 | conversation.session.header.actions 仍在 slot-catalog 里 | 面板按钮不变 |
+| 派活工具 | `subagent` / `subagent_fork`，无 `spawn_teammate` | 策略首选 `subagent` |
+| 团队服务 | 有 `isEnabled(caller)`，无 `membership` / `tryMembership` / `listMembers` | 开关优先取服务；身份按 `parentSession` 与 `subagentCatalog` 判定 |
+| 团队任务 | `team_task_create/list/get/update`，日志为 `team/task` | 任务板继续读取结构化事件 |
+| 会话投影 | `{version:7, record:{identity, rows}}` | `projectionValue` 按字段形状读取 |
+| Agent 通道 | 实例提供 `followup` / `steer` / `inject` | 自动接续沿用 `followup` |
+| HTTP 认证 | `connection.admit(req)` 返回准入结果 | 必须取得 owner 身份后才执行端点 |
 
 ### 0.2.2-rc.5 及以后
 
@@ -226,7 +296,7 @@ RC 之间会改服务签名与包名，插件不靠版本号判断，只靠**能
 
 - 启动时 `apply` 打一行 `host caps teams.isEnabled=1 tryMembership=0 listMembers=0 missing=-`，升级后先看这行就知道缺什么。
 - `setup` 端点（面板「环境」一节）附带 `host` 块：`services` / `teams{isEnabled, tryMembership, listMembers, createTask}` / `agents{list}` / `missing[]`。
-- 团队身份：`isEnabled` 在就先用它；不在就按会话 `parentSession` 与投影 `subagentCatalog` 判定；磁盘上不存在的会话一律返回 `null`（不猜成 Lead）。
+- 团队身份与协作开关分别判定。运行树决定项目归属，`isEnabled` 只决定派活策略。
 - 会话日志：`session[.v<N>].jsonl[.zstd]` 任意分代都认，自动取最大 N，新增 v5 不用改代码。
 - 会话投影：见上表，形状兼容而非版本兼容。
 - 宿主服务缺失时：`webServer` / `tools` / `systemPrompt` / `agentTeams` 全部 try/catch 包裹，缺哪个就少一块功能并留一行日志，不阻塞加载。

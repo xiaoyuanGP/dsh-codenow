@@ -1,0 +1,3 @@
+node_modules/
+native/codenow-core/target/
+.codenow-backup-*/
