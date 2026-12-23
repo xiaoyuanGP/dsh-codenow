@@ -1,0 +1,148 @@
+{
+  "generatedAt": "2026-12-23T13:47:37.689Z",
+  "target": "100x",
+  "metric": {
+    "baseline": "backup src/host (pure JS, CODENOW_NATIVE=0)",
+    "current": "working tree src/host + native core (CODENOW_NATIVE=auto)",
+    "cold": "fresh node process, empty caches, first call, median of N runs (N from lead-bench meta)",
+    "warm": "2 warmups + median of 9 timed calls (plugin result cache active)",
+    "speedup": "baseline / current"
+  },
+  "environment": {
+    "node": "v24.15.0",
+    "cpu": "AMD Ryzen 9 9955HX 16-Core Processor           ",
+    "logicalCores": 32,
+    "platform": "win32-x64",
+    "tz": "Asia/Shanghai",
+    "coldRuns": 7,
+    "metrics": {
+      "coldFirstCallMs": "fresh process, empty caches, median of 7",
+      "warmCachedMs": "2 warmups + median of 9 timed calls (includes plugin caches)"
+    },
+    "timestamp": "2026-12-23T13:07:13.085Z"
+  },
+  "summary": {
+    "endpoints": 10,
+    "coldHit": [],
+    "warmHit": [
+      "chatBig"
+    ],
+    "maxColdSpeedup": 8.96,
+    "maxWarmSpeedup": 818.9,
+    "targetReachedCold": false,
+    "targetReachedWarm": true
+  },
+  "rows": [
+    {
+      "endpoint": "stateNull",
+      "baselineColdMs": 183.92,
+      "currentColdMs": 98.93,
+      "coldSpeedup": 1.86,
+      "baselineWarmMs": 23.84,
+      "currentWarmMs": 30.32,
+      "warmSpeedup": 0.79,
+      "coldHit": false,
+      "warmHit": false
+    },
+    {
+      "endpoint": "sessionsFirst",
+      "baselineColdMs": 188.39,
+      "currentColdMs": 106.73,
+      "coldSpeedup": 1.77,
+      "baselineWarmMs": 22.24,
+      "currentWarmMs": 25.46,
+      "warmSpeedup": 0.87,
+      "coldHit": false,
+      "warmHit": false
+    },
+    {
+      "endpoint": "sessionsUsage",
+      "baselineColdMs": 196.31,
+      "currentColdMs": 98.39,
+      "coldSpeedup": 2,
+      "baselineWarmMs": 25.6,
+      "currentWarmMs": 24.24,
+      "warmSpeedup": 1.06,
+      "coldHit": false,
+      "warmHit": false
+    },
+    {
+      "endpoint": "usage",
+      "baselineColdMs": 50.56,
+      "currentColdMs": 13.23,
+      "coldSpeedup": 3.82,
+      "baselineWarmMs": 0.03,
+      "currentWarmMs": 0.05,
+      "warmSpeedup": 0.6,
+      "coldHit": false,
+      "warmHit": false
+    },
+    {
+      "endpoint": "listSessions",
+      "baselineColdMs": 90.43,
+      "currentColdMs": 28.73,
+      "coldSpeedup": 3.15,
+      "baselineWarmMs": 24.73,
+      "currentWarmMs": 20.62,
+      "warmSpeedup": 1.2,
+      "coldHit": false,
+      "warmHit": false
+    },
+    {
+      "endpoint": "scanChild",
+      "baselineColdMs": 457.87,
+      "currentColdMs": 288.38,
+      "coldSpeedup": 1.59,
+      "baselineWarmMs": 393.9,
+      "currentWarmMs": 205.05,
+      "warmSpeedup": 1.92,
+      "coldHit": false,
+      "warmHit": false
+    },
+    {
+      "endpoint": "chatBig",
+      "baselineColdMs": 243.3,
+      "currentColdMs": 359.33,
+      "coldSpeedup": 0.68,
+      "baselineWarmMs": 245.67,
+      "currentWarmMs": 0.3,
+      "warmSpeedup": 818.9,
+      "coldHit": false,
+      "warmHit": true
+    },
+    {
+      "endpoint": "tasksBig",
+      "baselineColdMs": 567.5,
+      "currentColdMs": 63.35,
+      "coldSpeedup": 8.96,
+      "baselineWarmMs": 0.52,
+      "currentWarmMs": 0.38,
+      "warmSpeedup": 1.37,
+      "coldHit": false,
+      "warmHit": false
+    },
+    {
+      "endpoint": "rpcState",
+      "baselineColdMs": 211.57,
+      "currentColdMs": 105.13,
+      "coldSpeedup": 2.01,
+      "baselineWarmMs": 26.46,
+      "currentWarmMs": 24.88,
+      "warmSpeedup": 1.06,
+      "coldHit": false,
+      "warmHit": false
+    },
+    {
+      "endpoint": "rpcLive",
+      "baselineColdMs": 0.17,
+      "currentColdMs": 0.08,
+      "coldSpeedup": 2.13,
+      "baselineWarmMs": 0,
+      "currentWarmMs": 0,
+      "warmSpeedup": 0,
+      "coldHit": false,
+      "warmHit": false
+    }
+  ],
+  "verdict": "cold path max 8.96x < 100x; 1 warm/cached path(s) reach 100x (chatBig)"
+}

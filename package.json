@@ -1,6 +1,6 @@
 {
   "name": "dsh-codenow",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "private": true,
   "description": "多角色 AI 协同工作台：19 个岗位模板、群聊回放、团队任务与各 agent 用量/缓存，并把编排能力作为 codenow 工具交给 Lead；内置 Blender 建模用的技能、MCP 桥与 addon。",
   "icon": "icon.svg",
@@ -43,13 +43,20 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "typescript": "^7.1.2"
+    "fast-check": "^5.0.1",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "z3-solver": "^5.5.0"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test",
     "selfcheck": "node index.js",
-    "bench": "node bench/bench.mjs"
+    "bench": "node bench/bench.mjs",
+    "bench:100x": "node bench/bench-100x.mjs --reuse",
+    "formal": "node formal/prove.mjs",
+    "verify:properties": "node scripts/verify-properties.mjs",
+    "verify:all": "node scripts/verify-all.mjs"
   }
 }

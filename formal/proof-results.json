@@ -1,0 +1,134 @@
+{
+  "generatedAt": "2026-12-23T13:47:16.098Z",
+  "prover": "z3-solver",
+  "engine": "Z3 (SMT)",
+  "totals": {
+    "proofs": 15,
+    "proved": 15,
+    "counterexamples": 0,
+    "unknown": 0,
+    "errors": 0
+  },
+  "proofs": [
+    {
+      "id": "calendar-400y-period",
+      "title": "dayIndex(y+400,m,d) = dayIndex(y,m,d) + 146097（400 年格里高利周期）",
+      "method": "z3",
+      "status": "proved",
+      "ms": 447,
+      "detail": "447 ms"
+    },
+    {
+      "id": "dayIndex-monotonic-in-day",
+      "title": "同 (y,m) 下 d1 < d2 ⇒ dayIndex(y,m,d1) < dayIndex(y,m,d2)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 13,
+      "detail": "13 ms"
+    },
+    {
+      "id": "dayIndex-monotonic-in-year",
+      "title": "y1 < y2 ⇒ dayIndex(y1,m,d) < dayIndex(y2,m,d)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 12,
+      "detail": "12 ms"
+    },
+    {
+      "id": "validCivil-month-1",
+      "title": "validCivil(y,1,d) ⇔ 1 ≤ d ≤ dimOf(1)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 13,
+      "detail": "13 ms"
+    },
+    {
+      "id": "validCivil-month-2",
+      "title": "validCivil(y,2,d) ⇔ 1 ≤ d ≤ dimOf(2)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 13,
+      "detail": "13 ms"
+    },
+    {
+      "id": "validCivil-month-3",
+      "title": "validCivil(y,3,d) ⇔ 1 ≤ d ≤ dimOf(3)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 14,
+      "detail": "14 ms"
+    },
+    {
+      "id": "validCivil-month-4",
+      "title": "validCivil(y,4,d) ⇔ 1 ≤ d ≤ dimOf(4)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 14,
+      "detail": "14 ms"
+    },
+    {
+      "id": "validCivil-month-5",
+      "title": "validCivil(y,5,d) ⇔ 1 ≤ d ≤ dimOf(5)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 14,
+      "detail": "14 ms"
+    },
+    {
+      "id": "validCivil-month-6",
+      "title": "validCivil(y,6,d) ⇔ 1 ≤ d ≤ dimOf(6)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 13,
+      "detail": "13 ms"
+    },
+    {
+      "id": "validCivil-month-7",
+      "title": "validCivil(y,7,d) ⇔ 1 ≤ d ≤ dimOf(7)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 13,
+      "detail": "13 ms"
+    },
+    {
+      "id": "validCivil-month-8",
+      "title": "validCivil(y,8,d) ⇔ 1 ≤ d ≤ dimOf(8)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 14,
+      "detail": "14 ms"
+    },
+    {
+      "id": "validCivil-month-9",
+      "title": "validCivil(y,9,d) ⇔ 1 ≤ d ≤ dimOf(9)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 14,
+      "detail": "14 ms"
+    },
+    {
+      "id": "validCivil-month-10",
+      "title": "validCivil(y,10,d) ⇔ 1 ≤ d ≤ dimOf(10)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 13,
+      "detail": "13 ms"
+    },
+    {
+      "id": "validCivil-month-11",
+      "title": "validCivil(y,11,d) ⇔ 1 ≤ d ≤ dimOf(11)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 14,
+      "detail": "14 ms"
+    },
+    {
+      "id": "validCivil-month-12",
+      "title": "validCivil(y,12,d) ⇔ 1 ≤ d ≤ dimOf(12)",
+      "method": "z3",
+      "status": "proved",
+      "ms": 14,
+      "detail": "14 ms"
+    }
+  ]
+}

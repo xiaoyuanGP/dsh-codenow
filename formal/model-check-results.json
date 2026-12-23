@@ -1,0 +1,77 @@
+{
+  "generatedAt": "2026-12-23T13:47:16.099Z",
+  "scope": "src/host 实现级模型检查 + 有限域穷举",
+  "totals": {
+    "checks": 8,
+    "pass": 8,
+    "counterexamples": 0,
+    "errors": 0,
+    "cases": 7442027
+  },
+  "checks": [
+    {
+      "id": "dayStartOf-exhaustive",
+      "title": "dayStartOf：合法公历 ⇔ 非 null，返回本地 (y,m,d) 零点（0 点夏令时空隙日允许 01:00）",
+      "domain": "0000..9999 年 × 12 月 × 31 日（3,720,000 例）",
+      "status": "pass",
+      "cases": 3720000,
+      "detail": "2303 ms"
+    },
+    {
+      "id": "dayKeyMs-exhaustive",
+      "title": "dayKeyMs：合法公历 ⇔ 非 null，返回 UTC (y,m,d) 零点毫秒，且单调",
+      "domain": "0000..9999 年 × 12 月 × 31 日（3,720,000 例）",
+      "status": "pass",
+      "cases": 3720000,
+      "detail": "2421 ms"
+    },
+    {
+      "id": "safeRoot-shape-idempotent",
+      "title": "safeRoot：输出要么 null 要么 /^session-[A-Za-z0-9_-]{1,128}$/，且幂等",
+      "domain": "8^1..8^3 穷举 + 边界样例",
+      "status": "pass",
+      "cases": 602,
+      "detail": "1 ms"
+    },
+    {
+      "id": "chatLimit-range",
+      "title": "chatLimit：整数 1..500；布尔/null/空白/非整数按规则默认 50",
+      "domain": "穷举特殊值 + -2..505 整数",
+      "status": "pass",
+      "cases": 527,
+      "detail": "1 ms"
+    },
+    {
+      "id": "taskStageOf-table",
+      "title": "taskStageOf：状态机真值表逐格一致，liveCount=null 绝不判 stalled",
+      "domain": "6 状态 × 2 blockedBy × 5 ctx × 2 at",
+      "status": "pass",
+      "cases": 120,
+      "detail": "0 ms"
+    },
+    {
+      "id": "toCoordination-revision-monotone",
+      "title": "toCoordination：同 id 任务取最大 revision；结果中不存在 status=deleted",
+      "domain": "200 组随机事件序列",
+      "status": "pass",
+      "cases": 328,
+      "detail": "1 ms"
+    },
+    {
+      "id": "planSweep-partition",
+      "title": "planSweep：candidates + ΣexcludedBy = scanned，候选 ≠ live（归一化后）",
+      "domain": "300 组随机 rows/live",
+      "status": "pass",
+      "cases": 300,
+      "detail": "2 ms"
+    },
+    {
+      "id": "decideContinuation-guards",
+      "title": "decideContinuation：child-turn deliver 只对 tailType=turn/end 的 child 成立",
+      "domain": "150 组随机 child 输入",
+      "status": "pass",
+      "cases": 150,
+      "detail": "1 ms"
+    }
+  ]
+}

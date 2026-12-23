@@ -1,88 +1,58 @@
 import { BOOT_LOG } from './constants.ts'
-import { appendFileSync, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 
-/** 启动/加载诊断：宿主吞掉插件错误，写一份可读的落盘日志。 */
-export function trace(line) {
+const tryOr = (fn, fallback) => {
   try {
-    appendFileSync(BOOT_LOG, `${new Date().toISOString()} ${line}\n`)
+    return fn()
   } catch {
-    // 日志写不进去也不能影响插件本身
+    return fallback
   }
 }
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
+const dirEntries = (dir) => readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory())
 
-// 直接 `node index.js` 跑自检时不写这行：诊断日志只该记宿主的真实加载。
-export function fail(code, message) {
-  return { ok: false, error: { code, message, details: {} } }
-}
-
-export function errorMessage(error) {
-  return String(error?.message ?? error)
-}
-
+export const trace = (line) =>
+  tryOr(() => appendFileSync(BOOT_LOG, `${new Date().toISOString()} ${line}\n`), undefined)
+export const fail = (code, message) => ({ ok: false, error: { code, message, details: {} } })
+export const errorMessage = (error) => String(error?.message ?? error)
 export const pad2 = (value) => String(value).padStart(2, '0')
 
-/** 本地自然日的 yyyymmdd：隔离区按日分目录，和 `.codenow-backup-<stamp>` 同一套命名。 */
-export function dayStamp(now) {
-  const date = new Date(now)
-  return `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}`
+export const dayStamp = (now) => {
+  const d = new Date(now)
+  return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`
 }
 
-/** yyyymmdd → 本地当天 0 点毫秒；不是合法日期返回 null。 */
-export function dayStartOf(stamp) {
+export const dayStartOf = (stamp) => {
   const hit = /^(\d{4})(\d{2})(\d{2})$/.exec(String(stamp))
   if (!hit) return null
-  const month = Number(hit[2])
-  const day = Number(hit[3])
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null
-  const ms = new Date(Number(hit[1]), month - 1, day).getTime()
-  return Number.isNaN(ms) ? null : ms
+  const [y, m, day] = hit.slice(1).map(Number)
+  const d = new Date(0)
+  d.setFullYear(y, m - 1, day)
+  d.setHours(0, 0, 0, 0)
+  return d.getFullYear() === y && d.getMonth() === m - 1 && d.getDate() === day ? d.getTime() : null
 }
 
-export function hashFile(file) {
-  try {
-    return createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 16)
-  } catch {
-    return ''
-  }
-}
+export const hashFile = (file) => tryOr(() => sha256(readFileSync(file)).slice(0, 16), '')
+export const listDirs = (dir) => tryOr(() => dirEntries(dir).map((d) => d.name), [])
+export const readJsonFile = (file) => tryOr(() => JSON.parse(readFileSync(file, 'utf8')), null)
 
-export function listDirs(root) {
-  try {
-    return readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
-  } catch {
-    return []
-  }
-}
-
-export function readJsonFile(file) {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'))
-  } catch {
-    return null
-  }
-}
-
-export function writeJsonFile(file, value) {
+export const writeJsonFile = (file, value) => {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, JSON.stringify(value, null, 2) + '\n')
 }
 
-export function copyTree(from, to) {
+export const copyTree = (from, to) => {
   mkdirSync(to, { recursive: true })
-  for (const entry of readdirSync(from, { withFileTypes: true })) {
-    const src = join(from, entry.name)
-    const dest = join(to, entry.name)
-    if (entry.isDirectory()) copyTree(src, dest)
-    else if (entry.isFile()) copyFileSync(src, dest)
+  for (const e of readdirSync(from, { withFileTypes: true })) {
+    const src = join(from, e.name)
+    const dest = join(to, e.name)
+    if (e.isDirectory()) copyTree(src, dest)
+    else if (e.isFile()) copyFileSync(src, dest)
   }
 }
 
-export function entriesOf(o: any): [string, any][] {
-  return Object.entries(o ?? {})
-}
-
-export function valuesOf(o: any): any[] {
-  return Object.values(o ?? {})
-}
+export const entriesOf = (o: any): [string, any][] => Object.entries(o ?? {})
+export const valuesOf = (o: any): any[] => Object.values(o ?? {})

@@ -1,0 +1,51 @@
+{
+  "generatedAt": "2026-12-23T13:47:27.186Z",
+  "total": 6,
+  "caught": 6,
+  "missed": 0,
+  "notApplied": 0,
+  "mutations": [
+    {
+      "bug": "BUG-10",
+      "file": "src/host/coordination.ts",
+      "note": "chatLimit 不再封顶 500（旧 Bug：上限失效）",
+      "outcome": "caught",
+      "detail": "  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+    },
+    {
+      "bug": "BUG-16",
+      "file": "src/host/autonomy.ts",
+      "note": "safeRoot 字符白名单放宽（旧 Bug：路径穿越/非法字符被接受）",
+      "outcome": "caught",
+      "detail": "  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+    },
+    {
+      "bug": "BUG-04",
+      "file": "src/host/sweep.ts",
+      "note": "tailSettled 白名单误收 session/end-seed（旧 Bug）",
+      "outcome": "caught",
+      "detail": "  AssertionError [ERR_ASSERTION]: session/end-seed tail must not be settled"
+    },
+    {
+      "bug": "BUG-05",
+      "file": "src/host/sweep.ts",
+      "note": "planSweep 不检查收尾（旧 Bug：未收尾会话会被回收）",
+      "outcome": "caught",
+      "detail": "    [cause]: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    },
+    {
+      "bug": "BUG-05",
+      "file": "src/host/sweep.ts",
+      "note": "planSweep 放行 continuable 子会话（旧 Bug：可继续会话被回收）",
+      "outcome": "caught",
+      "detail": "    [cause]: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    },
+    {
+      "bug": "BUG-12",
+      "file": "src/host/coordination.ts",
+      "note": "toCoordination 不过滤 deleted 任务（旧 Bug）",
+      "outcome": "caught",
+      "detail": "    [cause]: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    }
+  ]
+}

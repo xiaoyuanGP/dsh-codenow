@@ -1,627 +1,538 @@
 import { entriesOf, valuesOf } from './util.ts'
-// 项目级自主协作的纯逻辑层：状态形状、迁移、判据、门禁。不 import 宿主，也不碰网络。
-// 所有函数要么是纯的（改传入对象），要么只读写自己的状态文件。
-import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync } from 'node:fs'
+import { readSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
-/** v1 是单文件共享状态；v2 起按 rootSessionId 分目录，并把投递记录改成带状态的对象表。 */
 export const AUTONOMY_VERSION = 2
+const S1 = { delivered: 'delivered', needsUser: 'needs-user', blockedEnv: 'blocked-env' }
+const S2 = { review: 'review', working: 'working', queued: 'queued', unknown: 'unknown' }
+export const STAGE = { ...S1, ...S2 }
 
-export const STAGE = {
-  delivered: 'delivered',
-  needsUser: 'needs-user',
-  blockedEnv: 'blocked-env',
-  review: 'review',
-  working: 'working',
-  queued: 'queued',
-  unknown: 'unknown',
+const STATUSES = ['pending', 'in_progress', 'verified', 'rework', 'blocked']
+const RECONCILE_S = ['pending', 'sending', 'unknown', 'failed']
+const PENDING_S = ['pending', 'sending', 'failed', 'unknown', 'canceled']
+const ACC_ERR = 'acceptance-invalid:text/evidence 必须为文本'
+const OPEN_ERR = 'project-already-open:先接续当前项目，不能覆盖未交付工作'
+const RETRY_ERR = '宿主已领取，尚无 user/message；不自动重放'
+const NOTE_TAIL =
+  '先读 codenow({action:"project",project:{op:"status"}}) 恢复产物、复核与待解决问题；不要重复已完成的副作用。常规分派、返工、集成自行继续；真缺业务信息或授权时集中提问，仍可推进不受影响的任务。'
+const NEXT_DEFAULT = '先核对该子任务的磁盘产物，再决定复核、返工还是集成'
+
+let stampSeq = 0
+const nowIso = () => new Date().toISOString()
+const stampNow = () => `${nowIso()}#${(stampSeq += 1)}`
+const need = (ok, msg) => void (ok || (() => { throw new Error(msg) })())
+const runRules = (rules, ctx) => rules.forEach((r) => need(r[0](ctx), r[1](ctx)))
+const attempt = (fn) => {
+  try {
+    return { ok: true, v: fn() }
+  } catch (e) {
+    return { ok: false, e }
+  }
 }
+const merge = (...xs: any[]) => Object.assign({}, ...xs)
+const effect = (fn, val) => (fn(), val)
+const firstHit = (list: any[], visit) => list.reduce((acc, x) => acc || visit(x), null)
+const jsonEq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const shaHex = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
+const nameKey = (v) => String(v ?? '').trim().toLowerCase()
+const rootKey = (v) => safeRoot(v)?.toLowerCase() ?? null
+const scopeOf = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v))
+const eventTime = (v) => (typeof v === 'number' ? v : Date.parse(v))
+const msOfStamp = (v) => Date.parse(String(v ?? '').split('#')[0])
+const pair = (text, evidence) => ({ text, evidence })
 
-/** 根会话 id 会被拼进路径，只接受安全字符；拿不到就不写文件（返回 null 由调用方拒绝）。 */
-export function safeRoot(rootSessionId) {
-  const id = String(rootSessionId ?? '').trim().replace(/^session-/, '')
+export function safeRoot(rs) {
+  const s = String(rs ?? '').trim()
+  const id = s.replace(/^session-/, '')
   return /^[A-Za-z0-9_-]{1,128}$/.test(id) ? `session-${id}` : null
 }
 
-export function storePath(dshHome, rootSessionId) {
-  const root = safeRoot(rootSessionId)
+export function storePath(d, rs) {
+  const root = safeRoot(rs)
   if (!root) return null
-  const base = resolve(dshHome, 'storages', 'codenow-autonomy')
+  const base = resolve(d, 'storages', 'codenow-autonomy')
   const file = resolve(base, root, 'state.v1.json')
-  const child = relative(base, file)
-  return child.startsWith(`..${sep}`) || isAbsolute(child) ? null : file
+  const rel = relative(base, file)
+  return rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : file
 }
 
-/** v1 的单文件位置（所有主会话共用那一个），只用于迁移。 */
-export function legacyStorePath(dshHome) {
-  return join(dshHome, 'storages', 'codenow-autonomy', 'state.v1.json')
+export const legacyStorePath = (d) => join(d, 'storages', 'codenow-autonomy', 'state.v1.json')
+const E1 = (rootSessionId) => ({ version: AUTONOMY_VERSION, rootSessionId, projects: [], deliveries: {} })
+export const emptyState = (rs = undefined): any => ({ ...E1(safeRoot(rs)), held: [], stop: null, savedAt: null })
+
+export function asList(v) {
+  if (v === undefined || v === null || v === '') return []
+  const rows = Array.isArray(v) ? v : String(v).split('\n')
+  return rows.map((r) => String(r).trim()).filter(Boolean)
 }
 
-export function emptyState(rootSessionId = undefined): any {
-  const root = safeRoot(rootSessionId)
-  return {
-    version: AUTONOMY_VERSION,
-    rootSessionId: root,
-    projects: [],
-    deliveries: {},
-    held: [],
-    stop: null,
-    savedAt: null,
-  }
+const accOne = (r) => {
+  if (typeof r === 'string' && r.trim()) return pair(r.trim(), '')
+  const e = r?.evidence
+  const ok = r && typeof r.text === 'string' && !!r.text.trim() && (e === undefined || typeof e === 'string')
+  need(ok, ACC_ERR)
+  return pair(r.text.trim(), r.evidence?.trim() ?? '')
+}
+const acceptanceRows = (v) => (Array.isArray(v) ? v : asList(v)).map(accOne)
+export const deliveryKeyOf = (rs, cs, seq) => `${safeRoot(rs) ?? '?'}:${safeRoot(cs) ?? '?'}:${seq}`
+
+const D_RULES = [
+  [(r) => r && typeof r === 'object', () => 'delivery-invalid'],
+  [(r, o) => !r.rootSessionId || safeRoot(r.rootSessionId) === o.root, () => 'delivery-root-mismatch'],
+]
+const delKey = (r, oldKey, root) => {
+  const c = r.childSessionId ?? r.childId
+  const seq = r.lastEventSeq ?? r.seq
+  return { c, seq, key: c && Number.isSafeInteger(seq) ? deliveryKeyOf(root, c, seq) : (r.key ?? oldKey) }
+}
+function putDelivery(map, oldKey, row, root) {
+  runRules(D_RULES, [row, { root }])
+  const k = delKey(row, oldKey, root)
+  const o = { key: k.key, rootSessionId: root, childSessionId: k.c, lastEventSeq: k.seq, status: row.status ?? 'unknown' }
+  map[k.key] = { ...row, ...o }
 }
 
-export function asList(value) {
-  if (value === undefined || value === null || value === '') return []
-  const rows = Array.isArray(value) ? value : String(value).split('\n')
-  return rows.map((row) => String(row).trim()).filter(Boolean)
+const migAcc = (r) => (typeof r === 'string' ? pair(r, '') : pair(String(r?.text ?? ''), String(r?.evidence ?? '')))
+const migTask = (t) => ({ blocker: null, artifacts: [], ...t })
+const migProject = (p) => {
+  const acceptance = Array.isArray(p?.acceptance) ? p.acceptance.map(migAcc) : []
+  const tasks = (p?.tasks ?? []).map(migTask)
+  const m = { acceptance, tasks, questions: p?.questions ?? [], verifications: p?.verifications ?? [] }
+  return { ...p, ...m }
 }
-
-function acceptanceRows(value) {
-  const rows = Array.isArray(value) ? value : asList(value)
-  return rows.map((row) => {
-    if (typeof row === 'string' && row.trim()) return { text: row.trim(), evidence: '' }
-    if (!row || typeof row.text !== 'string' || !row.text.trim() || (row.evidence !== undefined && typeof row.evidence !== 'string')) {
-      throw new Error('acceptance-invalid:text/evidence 必须为文本')
-    }
-    return { text: row.text.trim(), evidence: row.evidence?.trim() ?? '' }
-  })
-}
-
-/** 投递记录：去重键含 root，状态机 pending→sending→sent|failed|unknown。 */
-export function deliveryKeyOf(rootSessionId, childSessionId, lastEventSeq) {
-  return `${safeRoot(rootSessionId) ?? '?'}:${safeRoot(childSessionId) ?? '?'}:${lastEventSeq}`
-}
-
 function deliveryMap(rows, root) {
   const map = {}
-  for (const [oldKey, row] of entriesOf(rows ?? {})) {
-    if (!row || typeof row !== 'object') throw new Error('delivery-invalid')
-    if (row.rootSessionId && safeRoot(row.rootSessionId) !== root) throw new Error('delivery-root-mismatch')
-    const childSessionId = row.childSessionId ?? row.childId
-    const lastEventSeq = row.lastEventSeq ?? row.seq
-    const key = childSessionId && Number.isSafeInteger(lastEventSeq)
-      ? deliveryKeyOf(root, childSessionId, lastEventSeq) : (row.key ?? oldKey)
-    map[key] = { ...row, key, rootSessionId: root, childSessionId, lastEventSeq, status: row.status ?? 'unknown' }
-  }
+  entriesOf(rows ?? {}).forEach(([k, r]) => putDelivery(map, k, r, root))
   return map
 }
-
-/** v1 的 deliveries 是数组且没有 root，迁移时补 root 并标成 sent（历史已投递过）。 */
 function migrateShape(parsed, root) {
-  return {
-    version: AUTONOMY_VERSION,
-    rootSessionId: root,
-    projects: (Array.isArray(parsed?.projects) ? parsed.projects : []).map((project) => ({
-      ...project,
-      acceptance: Array.isArray(project?.acceptance)
-        ? project.acceptance.map((row) => (typeof row === 'string' ? { text: row, evidence: '' } : { text: String(row?.text ?? ''), evidence: String(row?.evidence ?? '') }))
-        : [],
-      tasks: (project?.tasks ?? []).map((task) => ({ blocker: null, artifacts: [], ...task })),
-      questions: project?.questions ?? [],
-      verifications: project?.verifications ?? [],
-    })),
-    deliveries: deliveryMap(parsed?.deliveries, root),
-    unmapped: parsed?.unmapped ?? [],
-    reconciliationProblem: parsed?.reconciliationProblem ?? null,
-    held: Array.isArray(parsed?.held) ? parsed.held : [],
-    stop: parsed?.stop ?? null,
-    savedAt: parsed?.savedAt ?? null,
-  }
+  const ps = Array.isArray(parsed?.projects) ? parsed.projects : []
+  const deliveries = deliveryMap(parsed?.deliveries, root)
+  const unmapped = parsed?.unmapped ?? [], rec = parsed?.reconciliationProblem ?? null
+  const held = Array.isArray(parsed?.held) ? parsed.held : [], stop = parsed?.stop ?? null
+  const a = { version: AUTONOMY_VERSION, rootSessionId: root, projects: ps.map(migProject), deliveries }
+  return { ...a, unmapped, reconciliationProblem: rec, held, stop, savedAt: parsed?.savedAt ?? null }
 }
 
-export function readRawState(dshHome, rootSessionId) {
-  const file = storePath(dshHome, rootSessionId)
-  const root = safeRoot(rootSessionId)
-  if (!file) {
-    return { state: emptyState(rootSessionId), file: null, present: false, problem: 'bad-root-session-id' }
-  }
-  let raw
-  try {
-    raw = readFileSync(file, 'utf8')
-  } catch (error) {
-    const missing = error?.code === 'ENOENT'
-    return { state: emptyState(root), file, present: false, problem: missing ? null : (error?.code ?? String(error)) }
-  }
-  try {
-    const parsed = JSON.parse(raw)
-    // 未知版本不猜、不覆盖：把原因交出去，由调用方拒绝写入。
-    if (parsed?.version !== AUTONOMY_VERSION) {
-      return { state: emptyState(root), file, present: true, problem: `unsupported-version:${parsed?.version ?? 'none'}` }
-    }
-    if (safeRoot(parsed.rootSessionId) !== root) throw new Error('state-root-mismatch')
-    if (!Array.isArray(parsed.projects)) throw new Error('projects-invalid')
-    const state = migrateShape(parsed, root)
-    state.savedAt = parsed.savedAt ?? null
-    return { state, file, present: true, problem: null }
-  } catch (error) {
-    return { state: emptyState(root), file, present: true, problem: `parse-error:${error?.message ?? error}` }
-  }
+const readFail = (root, file, present, problem) => ({ state: emptyState(root), file, present, problem })
+const readOk = (state, file) => ({ state, file, present: true, problem: null })
+function parseState(raw, root, file) {
+  const p = JSON.parse(raw)
+  if (p?.version !== AUTONOMY_VERSION) return readFail(root, file, true, `unsupported-version:${p?.version ?? 'none'}`)
+  need(safeRoot(p.rootSessionId) === root, 'state-root-mismatch')
+  need(Array.isArray(p.projects), 'projects-invalid')
+  return readOk(migrateShape(p, root), file)
 }
 
-/**
- * 显式迁移：必须有旧文件自身的 root 归属，不能把第一位访问者当作所有者。
- * 坏文件、未知版本一律不动原文件，把 problem 带回去。
- */
-export function migrateLegacy(dshHome, rootSessionId) {
-  const target = storePath(dshHome, rootSessionId)
-  const legacy = legacyStorePath(dshHome)
-  if (!target || !existsSync(legacy)) return { migrated: false, problem: null }
-  if (existsSync(target)) return { migrated: false, problem: null }
-  let parsed
-  try {
-    parsed = JSON.parse(readFileSync(legacy, 'utf8'))
-  } catch (error) {
-    return { migrated: false, problem: `legacy-parse-error:${error?.message ?? error}` }
-  }
-  if (parsed?.version !== 1 && parsed?.version !== AUTONOMY_VERSION) {
-    return { migrated: false, problem: `legacy-unsupported-version:${parsed?.version ?? 'none'}` }
-  }
-  const root = safeRoot(rootSessionId)
-  if (!root || safeRoot(parsed.rootSessionId) !== root) return { migrated: false, problem: 'legacy-owner-unverified' }
-  try {
-    const state = migrateShape(parsed, root)
-    copyFileSync(legacy, `${legacy}.bak-${randomUUID()}`)
-    writeState(dshHome, root, state)
-    return { migrated: true, problem: null }
-  } catch (error) {
-    return { migrated: false, problem: `legacy-migrate-error:${error.message}` }
-  }
+export function readRawState(d, rs) {
+  const file = storePath(d, rs), root = safeRoot(rs)
+  if (!file) return readFail(root, null, false, 'bad-root-session-id')
+  const r = attempt(() => readFileSync(file, 'utf8'))
+  if (!r.ok) return readFail(root, file, false, r.e?.code === 'ENOENT' ? null : (r.e?.code ?? String(r.e)))
+  const p = attempt(() => parseState(r.v, root, file))
+  return p.ok ? p.v : readFail(root, file, true, `parse-error:${p.e?.message ?? p.e}`)
 }
 
-export function readState(dshHome, rootSessionId): any {
-  const info = readRawState(dshHome, rootSessionId)
-  // 查询永不触发迁移或落盘；旧文件待显式处理，不能被空状态覆盖。
-  if (!info.present && !info.problem && existsSync(legacyStorePath(dshHome))) {
-    return { ...info, problem: 'legacy-migration-required', migrated: false }
-  }
-  return { ...info, migrated: false }
+const migOut = (migrated, problem) => ({ migrated, problem })
+function doMigrate(p, root, legacy, d) {
+  copyFileSync(legacy, `${legacy}.bak-${randomUUID()}`)
+  writeState(d, root, migrateShape(p, root))
+  return true
+}
+export function migrateLegacy(d, rs) {
+  const target = storePath(d, rs), legacy = legacyStorePath(d)
+  if (!target || !existsSync(legacy) || existsSync(target)) return migOut(false, null)
+  const r = attempt(() => JSON.parse(readFileSync(legacy, 'utf8')))
+  if (!r.ok) return migOut(false, `legacy-parse-error:${r.e?.message ?? r.e}`)
+  const p = r.v, root = safeRoot(rs)
+  if (p?.version !== 1 && p?.version !== AUTONOMY_VERSION) return migOut(false, `legacy-unsupported-version:${p?.version ?? 'none'}`)
+  if (!root || safeRoot(p.rootSessionId) !== root) return migOut(false, 'legacy-owner-unverified')
+  const m = attempt(() => doMigrate(p, root, legacy, d))
+  return m.ok ? migOut(true, null) : migOut(false, `legacy-migrate-error:${m.e.message}`)
 }
 
-export function writeState(dshHome, rootSessionId, state) {
-  const file = storePath(dshHome, rootSessionId)
-  if (!file) throw new Error('bad-root-session-id')
-  if (safeRoot(state?.rootSessionId) !== safeRoot(rootSessionId)) throw new Error('state-root-mismatch')
-  const current = readRawState(dshHome, rootSessionId)
-  if (current.problem) throw new Error(current.problem)
+export const readState = (d, rs): any => {
+  const info = readRawState(d, rs)
+  const legacyMissing = !info.present && !info.problem && existsSync(legacyStorePath(d))
+  return legacyMissing ? { ...info, problem: 'legacy-migration-required', migrated: false } : { ...info, migrated: false }
+}
+
+const WS_RULES: any[] = [
+  [(c) => c[0], () => 'bad-root-session-id'],
+  [(c) => safeRoot(c[1].st?.rootSessionId) === safeRoot(c[1].rs), () => 'state-root-mismatch'],
+  [(c) => !c[1].cur.problem, (c) => c[1].cur.problem],
+]
+export function writeState(d, rs, state) {
+  const file = storePath(d, rs)
+  const cur = readRawState(d, rs)
+  runRules(WS_RULES, [file, { rs, st: state, cur }])
   mkdirSync(dirname(file), { recursive: true })
-  const payload = { ...state, version: AUTONOMY_VERSION, rootSessionId: safeRoot(rootSessionId), savedAt: new Date().toISOString() }
+  const payload = { ...state, version: AUTONOMY_VERSION, rootSessionId: safeRoot(rs), savedAt: nowIso() }
   const tmp = `${file}.tmp-${randomUUID()}`
   writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8')
   renameSync(tmp, file)
   return payload
 }
 
-export function currentProject(state) {
-  const open = (state?.projects ?? []).filter((row) => row?.deliveredAt == null)
-  return open.length > 0 ? open[open.length - 1] : null
+export const currentProject = (st) => (st?.projects ?? []).filter((r) => r?.deliveredAt == null).at(-1) ?? null
+const textsOf = (list) => list.map((r) => r.text)
+const newProject = (input, st, objective, acceptance, scope) => {
+  const id = input?.id ? String(input.id) : `p${(st.projects?.length ?? 0) + 1}`
+  const cwd = input?.cwd ?? null, cwdSource = input?.cwdSource ?? null
+  const a = { id, objective, acceptance, scope, cwd, cwdSource }
+  const b = { status: 'open', createdAt: nowIso(), tasks: [], questions: [], verifications: [] }
+  return merge(a, b, { nextAction: input?.nextAction ? String(input.nextAction) : '', deliveredAt: null })
 }
 
-export function openProject(state, input) {
+export function openProject(st, input) {
   const objective = String(input?.objective ?? '').trim()
-  if (!objective) throw new Error('objective-required')
+  need(objective, 'objective-required')
   const acceptance = acceptanceRows(input?.acceptance)
-  if (acceptance.length === 0) throw new Error('acceptance-required')
-  const current = currentProject(state)
+  need(acceptance.length > 0, 'acceptance-required')
+  const scope = scopeOf(input?.scope), current = currentProject(st)
   if (current) {
-    if (current.objective === objective && current.scope === String(input?.scope ?? '')
-      && JSON.stringify(current.acceptance.map((row) => row.text)) === JSON.stringify(acceptance.map((row) => row.text))) return current
-    throw new Error('project-already-open:先接续当前项目，不能覆盖未交付工作')
+    const same = current.objective === objective && current.scope === scope
+    need(same && jsonEq(textsOf(current.acceptance), textsOf(acceptance)), OPEN_ERR)
+    return current
   }
-  const project = {
-    id: input?.id ? String(input.id) : `p${(state.projects?.length ?? 0) + 1}`,
-    objective,
-    acceptance,
-    scope: input?.scope ? String(input.scope) : '',
-    cwd: input?.cwd ?? null,
-    cwdSource: input?.cwdSource ?? null,
-    status: 'open',
-    createdAt: new Date().toISOString(),
-    tasks: [],
-    questions: [],
-    verifications: [],
-    nextAction: input?.nextAction ? String(input.nextAction) : '',
-    deliveredAt: null,
-  }
-  state.projects = [...(state.projects ?? []), project]
+  const project = newProject(input, st, objective, acceptance, scope)
+  st.projects = [...(st.projects ?? []), project]
   return project
 }
 
-let stampSeq = 0
+const reaches = (tasks, id, dep, seen = new Set()): boolean =>
+  dep === id ? true : seen.has(dep) ? false : (seen.add(dep), (tasks.find((t) => t.id === dep)?.dependsOn ?? []).some((p) => reaches(tasks, id, p, seen)))
+const uniqList = (v) => [...new Set(asList(v))]
+const T_RULES = [
+  [(c) => c.id, () => 'task-id-required'],
+  [(c) => STATUSES.includes(c.status), (c) => `task-status-invalid:${c.status}`],
+  [(c) => c.status !== 'verified' || c.ex?.status === 'verified', () => 'verify-required'],
+  [(c) => !c.next.dependsOn.some((d) => d === c.id || !c.tasks.some((t) => t.id === d)), () => 'task-dependency-invalid'],
+  [(c) => !c.next.dependsOn.some((d) => reaches(c.tasks, c.id, d)), () => 'task-dependency-cycle'],
+]
+const taskSame = (ex, next) =>
+  ex.title === next.title && ex.owner === next.owner && ex.status === next.status && jsonEq(ex.dependsOn ?? [], next.dependsOn) && jsonEq(ex.artifacts ?? [], next.artifacts) && (ex.childSessionId ?? null) === next.childSessionId && jsonEq(ex.blocker ?? null, next.blocker)
 
-/** 时间戳要能区分同一毫秒内的两次写入，否则「产物变了旧复核失效」判不出来。 */
-function stampNow() {
-  stampSeq += 1
-  return `${new Date().toISOString()}#${stampSeq}`
+export function upsertTask(p, input) {
+  const id = String(input?.id ?? '').trim(), tasks = p.tasks ?? []
+  const ex = tasks.find((row) => row.id === id)
+  const status = String(input?.status ?? ex?.status ?? 'pending')
+  const cs = input?.childSessionId === undefined ? (ex?.childSessionId ?? null) : input.childSessionId
+  const osid = input?.ownerSessionId === undefined ? (ex?.ownerSessionId ?? ex?.childSessionId ?? null) : input.ownerSessionId
+  const rebound = input?.childSessionId && safeRoot(input.childSessionId) !== safeRoot(ex?.childSessionId)
+  const boundAt = !ex || rebound ? nowIso() : (ex.boundAt ?? ex.at)
+  const blocker = input?.blocker === undefined ? (ex?.blocker ?? null) : (input.blocker ?? null)
+  const a = { id, title: String(input?.title ?? ex?.title ?? id), owner: String(input?.owner ?? ex?.owner ?? ''), status }
+  const b = { dependsOn: uniqList(input?.dependsOn ?? ex?.dependsOn), artifacts: asList(input?.artifacts ?? ex?.artifacts) }
+  const next: any = merge(a, b, { childSessionId: cs, ownerSessionId: osid, boundAt, blocker, at: stampNow() })
+  const changed = !ex || !taskSame(ex, next) || (input?.ownerSessionId !== undefined && (ex.ownerSessionId ?? null) !== next.ownerSessionId)
+  next.artifactStamp = changed ? stampNow() : (ex?.artifactStamp ?? stampNow())
+  runRules(T_RULES.slice(0, 3), { id, status, ex })
+  runRules(T_RULES.slice(3), { id, tasks, next })
+  if (!changed && ex?.verification) next.verification = ex.verification
+  p.tasks = ex ? tasks.map((row) => (row.id === id ? { ...ex, ...next } : row)) : [...tasks, next]
+  return p.tasks.find((row) => row.id === id)
 }
 
-/**
- * 任务写入。任何字段变化都会换 artifactStamp —— 旧复核因此自动过期，不需要额外清理。
- */
-export function upsertTask(project, input) {
-  const id = String(input?.id ?? '').trim()
-  if (!id) throw new Error('task-id-required')
-  const tasks = project.tasks ?? []
-  const existing = tasks.find((row) => row.id === id)
-  const status = String(input?.status ?? existing?.status ?? 'pending')
-  const allowed = ['pending', 'in_progress', 'verified', 'rework', 'blocked']
-  if (!allowed.includes(status)) throw new Error(`task-status-invalid:${status}`)
-  if (status === 'verified' && existing?.status !== 'verified') throw new Error('verify-required')
-  const next: any = {
-    id,
-    title: String(input?.title ?? existing?.title ?? id),
-    owner: String(input?.owner ?? existing?.owner ?? ''),
-    status,
-    dependsOn: asList(input?.dependsOn ?? existing?.dependsOn),
-    artifacts: asList(input?.artifacts ?? existing?.artifacts),
-    childSessionId: input?.childSessionId === undefined ? (existing?.childSessionId ?? null) : input.childSessionId,
-    ownerSessionId: input?.ownerSessionId === undefined ? (existing?.ownerSessionId ?? existing?.childSessionId ?? null) : input.ownerSessionId,
-    boundAt: !existing || (input?.childSessionId && safeRoot(input.childSessionId) !== safeRoot(existing.childSessionId))
-      ? new Date().toISOString() : (existing.boundAt ?? existing.at),
-    blocker: input?.blocker === undefined ? (existing?.blocker ?? null) : (input.blocker ?? null),
-    at: stampNow(),
-  }
-  const changed = !existing
-    || existing.title !== next.title
-    || existing.owner !== next.owner
-    || existing.status !== next.status
-    || JSON.stringify(existing.dependsOn ?? []) !== JSON.stringify(next.dependsOn)
-    || JSON.stringify(existing.artifacts ?? []) !== JSON.stringify(next.artifacts)
-    || (existing.childSessionId ?? null) !== next.childSessionId
-    || JSON.stringify(existing.blocker ?? null) !== JSON.stringify(next.blocker)
-  next.artifactStamp = changed ? stampNow() : (existing?.artifactStamp ?? stampNow())
-  if (next.dependsOn.some((dep) => dep === id || !tasks.some((task) => task.id === dep))) throw new Error('task-dependency-invalid')
-  const reaches = (dep, seen = new Set()) => {
-    if (dep === id) return true
-    if (seen.has(dep)) return false
-    seen.add(dep)
-    return (tasks.find((task) => task.id === dep)?.dependsOn ?? []).some((parent) => reaches(parent, seen))
-  }
-  if (next.dependsOn.some((dep) => reaches(dep))) throw new Error('task-dependency-cycle')
-  if (!changed && existing?.verification) next.verification = existing.verification
-  project.tasks = existing ? tasks.map((row) => (row.id === id ? { ...existing, ...next } : row)) : [...tasks, next]
-  return project.tasks.find((row) => row.id === id)
-}
-
-/** 产物以文件内容为版本，不展开环境变量，也不把自然语言标识猜成路径。 */
-export function refreshArtifacts(project) {
-  for (const task of project.tasks ?? []) {
-    const manifest = []
-    const problems = []
-    for (const input of task.artifacts ?? []) {
-      let fd
-      try {
-        if (/%[^%]+%|\$\{|^~/.test(input)) throw new Error('路径含未展开变量')
-        if (!isAbsolute(input) && !isAbsolute(project.cwd ?? '')) throw new Error('缺少项目实际工作目录')
-        const path = isAbsolute(input) ? resolve(input) : resolve(project.cwd, input)
-        fd = openSync(path, 'r')
-        const before = fstatSync(fd, { bigint: true })
-        if (!before.isFile()) throw new Error('产物必须是文件')
-        const hash = createHash('sha256')
-        const buffer = Buffer.allocUnsafe(1024 * 1024)
-        for (let bytes; (bytes = readSync(fd, buffer, 0, buffer.length, null)) > 0;) hash.update(buffer.subarray(0, bytes))
-        const after = fstatSync(fd, { bigint: true })
-        const current = statSync(path, { bigint: true })
-        if ([after, current].some((s) => s.size !== before.size || s.mtimeNs !== before.mtimeNs || s.ctimeNs !== before.ctimeNs || s.ino !== before.ino)) throw new Error('读取期间产物变化')
-        manifest.push({ path, bytes: Number(after.size), sha256: hash.digest('hex') })
-      } catch (error) {
-        problems.push(`${input}：${error.code ?? error.message}`)
-      } finally {
-        if (fd !== undefined) closeSync(fd)
-      }
-    }
-    if (manifest.length === 0 && problems.length === 0) problems.push('尚未登记文件产物或验证报告')
-    task.artifactManifest = manifest
-    task.artifactProblems = problems
-    task.artifactStamp = `sha256:${createHash('sha256').update(JSON.stringify({
-      id: task.id, title: task.title, owner: task.owner, ownerSessionId: task.ownerSessionId, childSessionId: task.childSessionId, dependsOn: task.dependsOn, artifacts: task.artifacts, manifest, problems,
-    })).digest('hex')}`
-    if (task.status === 'verified' && task.verification?.artifactStamp !== task.artifactStamp) task.status = 'rework'
+function withFd(path, fn) {
+  let fd
+  try {
+    fd = openSync(path, 'r')
+    return fn(fd)
+  } finally {
+    if (fd !== undefined) closeSync(fd)
   }
 }
-
-export function requestContinuation(project, reason, taskId = null) {
-  project.continuation = { revision: stampNow(), reason, taskId }
+const fdHash = (fd) => {
+  const hash = createHash('sha256'), buf = Buffer.allocUnsafe(1024 * 1024)
+  for (let n; (n = readSync(fd, buf, 0, buf.length, null)) > 0;) hash.update(buf.subarray(0, n))
+  return hash.digest('hex')
 }
-
-export function openQuestions(project, taskId = undefined) {
-  return (project?.questions ?? []).filter((row) => !row.answeredAt && (taskId === undefined || row.taskId === taskId))
+const statDiff = (a, b) => a.size !== b.size || a.mtimeNs !== b.mtimeNs || a.ctimeNs !== b.ctimeNs || a.ino !== b.ino
+const hashFd = (path, fd) => {
+  const before = fstatSync(fd, { bigint: true })
+  need(before.isFile(), '产物必须是文件')
+  const sha256 = fdHash(fd), after = fstatSync(fd, { bigint: true })
+  need(![after, statSync(path, { bigint: true })].some((s) => statDiff(s, before)), '读取期间产物变化')
+  return { path, bytes: Number(after.size), sha256 }
 }
+function hashOne(cwd, input) {
+  if (/%[^%]+%|\$\{|^~/.test(input)) return { problem: `${input}：路径含未展开变量` }
+  if (!isAbsolute(input) && !isAbsolute(cwd ?? '')) return { problem: `${input}：缺少项目实际工作目录` }
+  const path = isAbsolute(input) ? resolve(input) : resolve(cwd, input)
+  const r = attempt(() => withFd(path, (fd) => hashFd(path, fd)))
+  return r.ok ? { row: r.v } : { problem: `${input}：${r.e.code ?? r.e.message}` }
+}
+function refreshTask(task, cwd) {
+  const res = (task.artifacts ?? []).map((input) => hashOne(cwd, input))
+  const manifest = res.filter((r) => r.row).map((r) => r.row)
+  const problems = res.filter((r) => r.problem).map((r) => r.problem)
+  if (!manifest.length && !problems.length) problems.push('尚未登记文件产物或验证报告')
+  const sig = { id: task.id, title: task.title, owner: task.owner, ownerSessionId: task.ownerSessionId }
+  const sig2 = { childSessionId: task.childSessionId, dependsOn: task.dependsOn, artifacts: task.artifacts }
+  task.artifactManifest = manifest
+  task.artifactProblems = problems
+  task.artifactStamp = `sha256:${shaHex(merge(sig, sig2, { manifest, problems }))}`
+  if (task.status === 'verified' && task.verification?.artifactStamp !== task.artifactStamp) task.status = 'rework'
+}
+export const refreshArtifacts = (project) => (project.tasks ?? []).forEach((t) => refreshTask(t, project.cwd))
+export const requestContinuation = (project, reason, taskId = null) =>
+  void (project.continuation = { revision: stampNow(), reason, taskId })
 
-export function addQuestion(project, input) {
+export const openQuestions = (p, taskId = undefined) =>
+  (p?.questions ?? []).filter((r) => !r.answeredAt && (taskId === undefined || r.taskId === taskId))
+
+export function addQuestion(p, input) {
   const question = String(input?.question ?? '').trim()
-  if (!question) throw new Error('question-required')
+  need(question, 'question-required')
   const taskId = input?.taskId ? String(input.taskId) : null
-  if (taskId && !(project.tasks ?? []).some((task) => task.id === taskId)) throw new Error('unknown-task')
-  // 同一任务同一问题的重复提问合并，不要攒成一堆。
-  const duplicate = openQuestions(project).find((row) => row.taskId === taskId && row.question === question)
-  if (duplicate) return duplicate
-  const record = {
-    id: `q${(project.questions?.length ?? 0) + 1}`,
-    taskId,
-    kind: input?.kind === 'env' ? 'env' : 'business',
-    question,
-    impact: String(input?.impact ?? ''),
-    askedAt: stampNow(),
-    answeredAt: null,
-    answeredBy: null,
-    answer: null,
-  }
-  project.questions = [...(project.questions ?? []), record]
+  need(!taskId || (p.tasks ?? []).some((t) => t.id === taskId), 'unknown-task')
+  const dup = openQuestions(p).find((r) => r.taskId === taskId && r.question === question)
+  if (dup) return dup
+  const a = { id: `q${(p.questions?.length ?? 0) + 1}`, taskId, kind: input?.kind === 'env' ? 'env' : 'business', question }
+  const record = merge(a, { impact: String(input?.impact ?? ''), askedAt: stampNow(), answeredAt: null, answeredBy: null, answer: null })
+  p.questions = [...(p.questions ?? []), record]
   return record
 }
 
-export function answerQuestion(project, input) {
-  const id = String(input?.questionId ?? '').trim()
-  const answer = String(input?.answer ?? '').trim()
-  if (!id) throw new Error('question-id-required')
-  if (!answer) throw new Error('answer-required')
-  const row = (project.questions ?? []).find((item) => item.id === id)
-  if (!row) throw new Error('unknown-question')
-  if (row.answeredAt) throw new Error('already-answered')
-  row.answeredAt = stampNow()
-  row.answeredBy = String(input?.answeredBy ?? 'user')
-  row.answer = answer
-  return row
+const A_RULES: any[] = [
+  [(c) => c.id, () => 'question-id-required'],
+  [(c) => c.answer, () => 'answer-required'],
+  [(c) => c.row, () => 'unknown-question'],
+  [(c) => !c.row.answeredAt, () => 'already-answered'],
+]
+export function answerQuestion(p, input) {
+  const ctx: any = { id: String(input?.questionId ?? '').trim(), answer: String(input?.answer ?? '').trim() }
+  ctx.row = (p.questions ?? []).find((r) => r.id === ctx.id)
+  runRules(A_RULES, ctx)
+  Object.assign(ctx.row, { answeredAt: stampNow(), answeredBy: String(input?.answeredBy ?? 'user'), answer: ctx.answer })
+  return ctx.row
 }
 
-export function recordVerification(project, input) {
+const V_RULES: any[] = [
+  [(c) => c.task, () => 'unknown-task'],
+  [(c) => c.verdict === 'pass' || c.verdict === 'fail', (c) => `verdict-invalid:${c.verdict || 'empty'}`],
+  [(c) => c.reviewer, () => 'reviewer-required'],
+  [(c) => nameKey(c.reviewer) !== nameKey(c.task.owner), () => 'reviewer-cannot-be-owner'],
+  [(c) => c.input?.source === 'team-tool' && c.reviewSid && c.input?.callId, () => 'reviewer-provenance-required'],
+  [(c) => c.ownerSid, () => 'task-owner-session-required'],
+  [(c) => c.reviewSid.toLowerCase() !== c.ownerSid?.toLowerCase(), () => 'reviewer-cannot-be-owner'],
+  [(c) => c.evidence, () => 'evidence-required'],
+  [(c) => c.artifactStamp, () => 'artifact-stamp-required'],
+  [(c) => c.artifactStamp === c.task?.artifactStamp, (c) => `stale-artifact-stamp:${c.artifactStamp}!=${c.task.artifactStamp}`],
+  [(c) => !(c.verdict === 'pass' && (c.task?.artifactProblems?.length || !c.task?.artifactManifest?.length)), () => 'artifacts-unavailable'],
+]
+export function recordVerification(p, input) {
   const id = String(input?.taskId ?? '').trim()
-  const task = (project.tasks ?? []).find((row) => row.id === id)
-  if (!task) throw new Error('unknown-task')
-  const verdict = String(input?.verdict ?? '')
-  if (verdict !== 'pass' && verdict !== 'fail') throw new Error(`verdict-invalid:${verdict || 'empty'}`)
-  const reviewer = String(input?.reviewer ?? '').trim()
-  if (!reviewer) throw new Error('reviewer-required')
-  if (reviewer === task.owner) throw new Error('reviewer-cannot-be-owner')
-  const reviewerSessionId = safeRoot(input?.reviewerSessionId)
-  if (input?.source !== 'team-tool' || !reviewerSessionId || !input?.callId) throw new Error('reviewer-provenance-required')
-  if (!safeRoot(task.ownerSessionId ?? task.childSessionId)) throw new Error('task-owner-session-required')
-  if (reviewerSessionId === safeRoot(task.ownerSessionId ?? task.childSessionId)) throw new Error('reviewer-cannot-be-owner')
-  const evidence = String(input?.evidence ?? '').trim()
-  if (!evidence) throw new Error('evidence-required')
-  const artifactStamp = String(input?.artifactStamp ?? '')
-  if (!artifactStamp) throw new Error('artifact-stamp-required')
-  if (artifactStamp !== task.artifactStamp) throw new Error(`stale-artifact-stamp:${artifactStamp}!=${task.artifactStamp}`)
-  if (verdict === 'pass' && (task.artifactProblems?.length || !task.artifactManifest?.length)) throw new Error('artifacts-unavailable')
-  const record = {
-    taskId: id,
-    reviewer,
-    verdict,
-    evidence,
-    artifactStamp,
-    reviewerSessionId,
-    source: 'team-tool',
-    callId: String(input.callId),
-    // by 由调用方从真实 exec 身份填入：参数里伪造不了「是谁记的这条复核」。
-    by: input?.by ? String(input.by) : null,
-    at: stampNow(),
+  const task = (p.tasks ?? []).find((r) => r.id === id)
+  const c = {
+    id, task,
+    verdict: String(input?.verdict ?? ''),
+    reviewer: String(input?.reviewer ?? '').trim(),
+    reviewSid: safeRoot(input?.reviewerSessionId),
+    evidence: String(input?.evidence ?? '').trim(),
+    artifactStamp: String(input?.artifactStamp ?? ''),
+    ownerSid: task ? safeRoot(task.ownerSessionId ?? task.childSessionId) : null,
+    input,
   }
-  project.verifications = [...(project.verifications ?? []), record]
-  task.verification = record
-  task.status = verdict === 'pass' ? 'verified' : 'rework'
-  requestContinuation(project, verdict === 'pass' ? '复核通过，继续集成验收' : '复核未通过，继续返工', id)
+  runRules(V_RULES, c)
+  const a = { taskId: c.id, reviewer: c.reviewer, verdict: c.verdict, evidence: c.evidence, artifactStamp: c.artifactStamp }
+  const record = merge(a, { reviewerSessionId: c.reviewSid, source: 'team-tool', callId: String(input.callId), by: input?.by ? String(input.by) : null, at: stampNow() })
+  p.verifications = [...(p.verifications ?? []), record]
+  Object.assign(c.task, { verification: record, status: c.verdict === 'pass' ? 'verified' : 'rework' })
+  requestContinuation(p, c.verdict === 'pass' ? '复核通过，继续集成验收' : '复核未通过，继续返工', c.id)
   return record
 }
 
-export function setStop(state, input) {
-  state.stop = { at: stampNow(), reason: String(input?.reason ?? ''), by: String(input?.by ?? 'lead') }
-  return state.stop
+export const setStop = (st, input) =>
+  (st.stop = { at: stampNow(), reason: String(input?.reason ?? ''), by: String(input?.by ?? 'lead') })
+export const clearStop = (st) => void (st.stop = null)
+
+const stgObj = (stage, waitingOn) => ({ stage, waitingOn })
+const S_RULES = [
+  [(c) => !c.t, () => stgObj(STAGE.unknown, 'unknown')],
+  [(c) => c.p?.deliveredAt, () => stgObj(STAGE.delivered, 'none')],
+  [(c) => c.qs.length > 0, (c) => stgObj(c.qs.some((r) => r.kind === 'business') ? STAGE.needsUser : STAGE.blockedEnv, 'user')],
+  [(c) => c.t.blocker || c.t.status === 'blocked', () => stgObj(STAGE.blockedEnv, 'agent')],
+  [(c) => c.v?.verdict === 'pass' && c.t.artifactStamp === c.v.artifactStamp, () => stgObj(STAGE.review, 'agent')],
+  [(c) => c.v?.verdict === 'fail' || c.depOpen, () => stgObj(STAGE.working, 'agent')],
+  [(c) => c.t.status === 'pending', () => stgObj(STAGE.queued, 'none')],
+  [(c) => c.t.status === 'in_progress', () => stgObj(STAGE.working, 'agent')],
+]
+export function stageOfTask(task, p) {
+  const qs = openQuestions(p).filter((r) => !r.taskId || r.taskId === task?.id)
+  const depOpen = task && (task.dependsOn ?? []).some((id) => (p?.tasks ?? []).find((r) => r.id === id)?.status !== 'verified')
+  const ctx = { t: task, p, qs, v: task?.verification, depOpen }
+  const hit = S_RULES.find((r) => r[0](ctx))
+  return hit ? hit[1](ctx) : stgObj(STAGE.unknown, 'unknown')
 }
 
-export function clearStop(state) {
-  state.stop = null
-}
-
-export function stageOfTask(task, project) {
-  if (!task) return { stage: STAGE.unknown, waitingOn: 'unknown' }
-  if (project?.deliveredAt) return { stage: STAGE.delivered, waitingOn: 'none' }
-  const questions = openQuestions(project).filter((row) => !row.taskId || row.taskId === task.id)
-  if (questions.length) return { stage: questions.some((row) => row.kind === 'env') ? STAGE.blockedEnv : STAGE.needsUser, waitingOn: 'user' }
-  if (task.blocker || task.status === 'blocked') return { stage: STAGE.blockedEnv, waitingOn: 'agent' }
-  if (task.verification?.verdict === 'pass' && task.artifactStamp === task.verification.artifactStamp) {
-    return { stage: STAGE.review, waitingOn: 'agent' }
-  }
-  if (task.verification?.verdict === 'fail') return { stage: STAGE.working, waitingOn: 'agent' }
-  if ((task.dependsOn ?? []).some((id) => project.tasks.find((row) => row.id === id)?.status !== 'verified')) return { stage: STAGE.working, waitingOn: 'agent' }
-  if (task.status === 'pending') return { stage: STAGE.queued, waitingOn: 'none' }
-  if (task.status === 'in_progress') return { stage: STAGE.working, waitingOn: 'agent' }
-  return { stage: STAGE.unknown, waitingOn: 'unknown' }
-}
-
-/** 问题只阻塞所属任务及其后继；未指定 taskId 才是项目级问题。 */
-export function blockedTaskIds(project) {
-  const tasks = project?.tasks ?? []
-  const questions = openQuestions(project)
-  const blocked = new Set(questions.some((row) => !row.taskId) ? tasks.map((task) => task.id) : questions.map((row) => row.taskId))
-  for (const task of tasks) if (task.blocker || task.status === 'blocked') blocked.add(task.id)
-  for (let changed = true; changed;) {
-    changed = false
-    for (const task of tasks) if (!blocked.has(task.id) && (task.dependsOn ?? []).some((id) => blocked.has(id))) {
-      blocked.add(task.id)
-      changed = true
-    }
-  }
+const blockPass = (tasks, blocked) =>
+  firstHit(tasks, (t) =>
+    blocked.has(t.id) || !(t.dependsOn ?? []).some((id) => blocked.has(id)) ? null : effect(() => blocked.add(t.id), true),
+  )
+export function blockedTaskIds(p) {
+  const tasks = p?.tasks ?? [], qs = openQuestions(p)
+  const ids = qs.some((r) => !r.taskId) ? tasks.map((t) => t.id) : qs.map((r) => r.taskId)
+  const blocked = new Set(ids)
+  tasks.forEach((t) => (t.blocker || t.status === 'blocked') && blocked.add(t.id))
+  while (blockPass(tasks, blocked)) void 0
   return blocked
 }
 
-/** 交付门禁：返回全部阻塞原因；空数组才允许 deliver。 */
-export function deliverBlockers(project: any, state: any) {
-  const out = []
-  const tasks = project?.tasks ?? []
-  const acceptance = project?.acceptance ?? []
-  if (acceptance.length === 0) out.push('验收条件为空')
-  for (const row of acceptance) {
-    if (!String(row?.evidence ?? '').trim()) out.push(`验收条件缺证据：${row?.text ?? '?'}`)
-  }
-  if (tasks.length === 0) out.push('没有任何任务')
-  for (const task of tasks) {
-    // env 阻塞（缺环境/凭据）不该让整条项目永不可交付：如实交付并把这些任务列出来。
-    if (task?.status === 'blocked' && task?.blocker?.kind === 'env') continue
-    if (task.status !== 'verified') out.push(`任务 ${task.id} 未通过复核（${task.status}）`)
-    const record = task.verification
-    if (!record) out.push(`任务 ${task.id} 没有复核记录`)
-    else if (record.verdict !== 'pass') out.push(`任务 ${task.id} 复核未通过`)
-    else if (record.artifactStamp !== task.artifactStamp) out.push(`任务 ${task.id} 的复核早于当前产物`)
-    else if (record.source !== 'team-tool' || !record.reviewerSessionId || !record.callId
-      || !safeRoot(task.ownerSessionId ?? task.childSessionId)
-      || record.reviewer === task.owner || safeRoot(record.reviewerSessionId) === safeRoot(task.ownerSessionId ?? task.childSessionId)
-      || safeRoot(record.reviewerSessionId) === safeRoot(state?.rootSessionId)) out.push(`任务 ${task.id} 缺少独立复核来源`)
-    if (!task.artifactManifest?.length || task.artifactProblems?.length) out.push(`任务 ${task.id} 产物不可核验`)
-    if (task.blocker) out.push(`任务 ${task.id} 阻塞尚未解除`)
-    if ((task.dependsOn ?? []).some((id) => !tasks.some((row) => row.id === id && row.status === 'verified'))) out.push(`任务 ${task.id} 依赖尚未验收`)
-  }
-  const open = openQuestions(project)
-  if (open.length > 0) out.push(`还有 ${open.length} 个未回答问题`)
-  const pending = valuesOf(state?.deliveries ?? {}).filter((row) => (!row.projectId || row.projectId === project?.id)
-    && ['pending', 'sending', 'failed', 'unknown', 'canceled'].includes(row?.status))
-  if (pending.length > 0) out.push(`还有 ${pending.length} 条投递未完成`)
+function provenanceBad(r, task, st) {
+  const ownerK = rootKey(task.ownerSessionId ?? task.childSessionId), revK = rootKey(r.reviewerSessionId)
+  const noProv = r.source !== 'team-tool' || !r.reviewerSessionId || !r.callId || !ownerK
+  const badName = nameKey(r.reviewer) === 'lead' || nameKey(r.reviewer) === nameKey(task.owner)
+  return noProv || badName || (!!revK && (revK === ownerK || revK === rootKey(st?.rootSessionId)))
+}
+const VER_ERRS: any[] = [
+  [(r) => !r, '没有复核记录'],
+  [(r) => r.verdict !== 'pass', '复核未通过'],
+  [(r, task) => r.artifactStamp !== task.artifactStamp, '的复核早于当前产物'],
+  [(r, task, st) => provenanceBad(r, task, st), '缺少独立复核来源'],
+]
+const verErr = (r, task, st, id) => {
+  const hit = VER_ERRS.find((row) => row[0](r, task, st))
+  return hit ? `任务 ${id} ${hit[1]}` : false
+}
+function taskGateErrors(task, tasks, st) {
+  if (task?.status === 'blocked' && task?.blocker?.kind === 'env') return []
+  const id = task.id
+  const rows: any[] = [
+    task.status !== 'verified' && `任务 ${id} 未通过复核（${task.status}）`,
+    verErr(task.verification, task, st, id),
+    (!task.artifactManifest?.length || task.artifactProblems?.length) && `任务 ${id} 产物不可核验`,
+    Boolean(task.blocker) && `任务 ${id} 阻塞尚未解除`,
+    (task.dependsOn ?? []).some((d) => !tasks.some((r) => r.id === d && r.status === 'verified')) && `任务 ${id} 依赖尚未验收`,
+  ]
+  return rows.filter(Boolean)
+}
+
+export function deliverBlockers(p: any, st: any) {
+  const out: any[] = [], tasks = p?.tasks ?? [], acceptance = p?.acceptance ?? []
+  if (!acceptance.length) out.push('验收条件为空')
+  acceptance.forEach((r) => !String(r?.evidence ?? '').trim() && out.push(`验收条件缺证据：${r?.text ?? '?'}`))
+  if (!tasks.length) out.push('没有任何任务')
+  tasks.forEach((t) => out.push(...taskGateErrors(t, tasks, st)))
+  const open = openQuestions(p)
+  if (open.length) out.push(`还有 ${open.length} 个未回答问题`)
+  const pending = valuesOf(st?.deliveries ?? {}).filter(
+    (r) => (!r.projectId || r.projectId === p?.id) && PENDING_S.includes(r?.status),
+  )
+  if (pending.length) out.push(`还有 ${pending.length} 条投递未完成`)
   return out
 }
 
+export function retryDueMs(v) {
+  if (v === null || v === undefined || v === '') return 0
+  if (typeof v === 'number') return v
+  const s = String(v).trim()
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : Date.parse(s)
+}
+const retryReady = (row, now) =>
+  !row || (row.status === 'failed' && row.retryable === true && (row.attempts ?? 0) < 3 && retryDueMs(row.retryAt) <= now)
+const noDeliver = (reason, extra = {}) => ({ deliver: false, reason, ...extra })
+
+function visitChild(child, ctx) {
+  const { state, project, taskOfChild, blocked, unmapped, ready } = ctx
+  const seq = child?.lastSeq
+  if (!child?.id || !Number.isSafeInteger(seq) || seq < 0 || child.tailType !== 'turn/end') return null
+  const key = deliveryKeyOf(state?.rootSessionId, child.id, seq)
+  const taskId = typeof taskOfChild === 'function' ? taskOfChild(child) : null
+  if (!taskId) return effect(() => unmapped.push({ key, childId: child.id, lastSeq: seq }), null)
+  const task = project.tasks.find((r) => r.id === taskId)
+  if (blocked.has(taskId) || task?.status === 'verified' || !ready(key)) return null
+  const boundAt = msOfStamp(task?.boundAt ?? task?.at ?? ''), endedAt = eventTime(child.lastEventAt)
+  const lateBind = Number.isFinite(boundAt) && (!Number.isFinite(endedAt) || endedAt < boundAt)
+  const reason = child.endReason === 'completed' ? 'child-turn-end' : 'child-turn-interrupted'
+  const a = { deliver: true, reason, key, projectId: project.id, childId: child.id, childName: child.name ?? child.id }
+  return merge(a, { lastSeq: seq, taskId, lateBind, tailType: child.tailType, endReason: child.endReason ?? 'unknown', unmapped })
+}
+
+const D_RULES_EARLY: any[] = [
+  [(c) => !c.input.project, () => 'no-open-project'],
+  [(c) => c.input.state?.stop, () => 'stopped'],
+  [(c) => !c.input.leadTurnIdle, () => 'lead-busy'],
+  [(c) => openQuestions(c.input.project).some((r) => !r.taskId), () => 'needs-user'],
+]
 export function decideContinuation(input: any) {
-  const { state, project, children, leadTurnIdle, taskOfChild } = input
-  if (!project) return { deliver: false, reason: 'no-open-project' }
-  if (state?.stop) return { deliver: false, reason: 'stopped' }
-  if (!leadTurnIdle) return { deliver: false, reason: 'lead-busy' }
-  if (openQuestions(project).some((row) => !row.taskId)) return { deliver: false, reason: 'needs-user' }
-  const blocked = blockedTaskIds(project)
-  const deliveries = state?.deliveries ?? {}
-  const unmapped = []
-  const now = input.now ?? Date.now()
-  const ready = (key) => {
-    const row = deliveries[key]
-    return !row || (row.status === 'failed' && row.retryable === true && (row.attempts ?? 0) < 3 && (row.retryAt ?? 0) <= now)
-  }
-  for (const child of children ?? []) {
-    if (!child?.id || !Number.isSafeInteger(child.lastSeq) || child.lastSeq < 0) continue
-    // 只认 turn/end：session/end-seed 是生命周期起点，不能当完成证据。
-    if (child.tailType !== 'turn/end') continue
-    const key = deliveryKeyOf(state?.rootSessionId, child.id, child.lastSeq)
-    const taskId = typeof taskOfChild === 'function' ? taskOfChild(child) : null
-    if (!taskId) {
-      unmapped.push({ key, childId: child.id, lastSeq: child.lastSeq })
-      continue
-    }
-    const task = project.tasks.find((row) => row.id === taskId)
-    if (blocked.has(taskId) || task?.status === 'verified') continue
-    // 结果是「子会话最后一次 turn/end」。登记晚于结果时不能丢：先完成后补登记的情况真实存在，
-    // 因此不跳过，而是标 lateBind 让 Lead 自己判断还相不相关（同 seq 只会投递一次）。
-    const boundAt = Date.parse(String(task?.boundAt ?? task?.at ?? '').split('#')[0])
-    const endedAt = eventTime(child.lastEventAt)
-    const lateBind = Number.isFinite(boundAt) && (!Number.isFinite(endedAt) || endedAt < boundAt)
-    if (!ready(key)) continue
-    return {
-      deliver: true,
-      reason: child.endReason === 'completed' ? 'child-turn-end' : 'child-turn-interrupted',
-      key,
-      projectId: project.id,
-      childId: child.id,
-      childName: child.name ?? child.id,
-      lastSeq: child.lastSeq,
-      taskId,
-      lateBind,
-      tailType: child.tailType,
-      endReason: child.endReason ?? 'unknown',
-      unmapped,
-    }
-  }
-  const continuation = project.continuation
-  if (continuation && (!continuation.taskId || !blocked.has(continuation.taskId))
-    && (project.tasks ?? []).some((task) => !blocked.has(task.id))) {
-    const key = `${state.rootSessionId}:${project.id}:continue:${continuation.revision}`
-    if (ready(key)) return { deliver: true, reason: 'project-continuation', key, projectId: project.id, taskId: continuation.taskId, unmapped }
-  }
-  return { deliver: false, reason: blocked.size ? 'tasks-blocked' : unmapped.length ? 'unmapped-child' : 'nothing-new', unmapped }
+  const early = D_RULES_EARLY.find((r) => r[0]({ input }))
+  if (early) return noDeliver(early[1]())
+  const { state, project, children, taskOfChild } = input
+  const blocked = blockedTaskIds(project), deliveries = state?.deliveries ?? {}
+  const unmapped: any[] = [], now = input.now ?? Date.now()
+  const ready = (key) => retryReady(deliveries[key], now)
+  const hit = firstHit(children ?? [], (c) => visitChild(c, { state, project, taskOfChild, blocked, unmapped, ready }))
+  if (hit) return hit
+  const cont = project.continuation
+  const ok = cont && (!cont.taskId || !blocked.has(cont.taskId)) && (project.tasks ?? []).some((t) => !blocked.has(t.id))
+  const key = ok ? `${state.rootSessionId}:${project.id}:continue:${cont.revision}` : ''
+  if (ok && ready(key)) return { deliver: true, reason: 'project-continuation', key, projectId: project.id, taskId: cont.taskId, unmapped }
+  return noDeliver(blocked.size ? 'tasks-blocked' : unmapped.length ? 'unmapped-child' : 'nothing-new', { unmapped })
 }
 
 export function noteFor(input: any) {
   const { project, decision } = input
-  const task = (project?.tasks ?? []).find((row) => row.id === decision.taskId)
-  return [
-    decision.childId
-      ? `[codenow 自动接续] 子会话 ${decision.childName ?? decision.childId} 本轮已结束（seq ${decision.lastSeq}，reason ${decision.endReason ?? 'unknown'}）；这不是完成验收的证明。`
-      : `[codenow 自动接续] ${project.continuation?.reason ?? '恢复项目检查点'}。`,
-    decision.taskId ? `对应任务：${decision.taskId}${task?.title ? `（${task.title}）` : ''}` : '继续项目内部验收。',
-    `当前目标：${project?.objective ?? ''}`,
-    `检查点：${(project.tasks ?? []).map((row) => `${row.id}=${row.status}（${row.owner || '未分派'}）`).join('；')}`,
-    `下一步：${project?.nextAction || '先核对该子任务的磁盘产物，再决定复核、返工还是集成'}`,
-    '先读 codenow({action:"project",project:{op:"status"}}) 恢复产物、复核与待解决问题；不要重复已完成的副作用。常规分派、返工、集成自行继续；真缺业务信息或授权时集中提问，仍可推进不受影响的任务。',
-  ].join('\n')
+  const task = (project?.tasks ?? []).find((r) => r.id === decision.taskId)
+  const head = decision.childId
+    ? `[codenow 自动接续] 子会话 ${decision.childName ?? decision.childId} 本轮已结束（seq ${decision.lastSeq}，reason ${decision.endReason ?? 'unknown'}）；这不是完成验收的证明。`
+    : `[codenow 自动接续] ${project.continuation?.reason ?? '恢复项目检查点'}。`
+  const line2 = decision.taskId ? `对应任务：${decision.taskId}${task?.title ? `（${task.title}）` : ''}` : '继续项目内部验收。'
+  const cp = (project.tasks ?? []).map((r) => `${r.id}=${r.status}（${r.owner || '未分派'}）`).join('；')
+  return [head, line2, `当前目标：${project?.objective ?? ''}`, `检查点：${cp}`, `下一步：${project?.nextAction || NEXT_DEFAULT}`, NOTE_TAIL].join('\n')
 }
 
-/** 投递恢复判据：只有这三种状态值得重试，且必须没跑满次数、退避已到期。 */
 export function deliveryNeedsRetry(row, nowMs, opts: any = {}) {
-  const max = opts.maxAttempts ?? 3
-  const staleMs = opts.staleMs ?? 90_000
-  if (!row?.messageId || !row?.key) return false
-  const attempts = Number(row.attempts ?? 0)
-  if (attempts >= max) return false
+  if (!row?.messageId || !row?.key || Number(row.attempts ?? 0) >= (opts.maxAttempts ?? 3)) return false
   if (row.status === 'sending') {
-    const at = Date.parse(String(row.at ?? '').split('#')[0])
-    return Number.isFinite(at) ? nowMs - at > staleMs : true
+    const at = msOfStamp(row.at)
+    return Number.isFinite(at) ? nowMs - at > (opts.staleMs ?? 90_000) : true
   }
-  if (row.status === 'failed' || row.status === 'unknown') {
-    const due = row.retryAt ? Date.parse(row.retryAt) : 0
-    return !Number.isFinite(due) || due <= nowMs
-  }
-  return false
+  if (row.status !== 'failed' && row.status !== 'unknown') return false
+  const due = retryDueMs(row.retryAt)
+  return !Number.isFinite(due) || due <= nowMs
 }
 
-export function markDelivery(state, row, status, error = undefined) {
+export function markDelivery(st, row, status, error = undefined) {
   const key = row?.key
   if (!key) return null
-  const deliveries = { ...(state.deliveries ?? {}) }
-  const prev = deliveries[key] ?? {}
-  deliveries[key] = {
-    ...prev,
-    key,
-    rootSessionId: state.rootSessionId ?? null,
-    projectId: row.projectId ?? prev.projectId ?? null,
-    childSessionId: row.childId ?? row.childSessionId ?? prev.childSessionId ?? null,
-    lastEventSeq: row.lastSeq ?? row.lastEventSeq ?? prev.lastEventSeq ?? null,
-    taskId: row.taskId ?? prev.taskId ?? null,
-    messageId: row.messageId ?? prev.messageId ?? randomUUID(),
-    origin: row.origin ?? prev.origin ?? 'codenow',
-    attempts: (prev.attempts ?? 0) + (status === 'sending' ? 1 : 0),
-    retryable: row.retryable ?? false,
-    retryAt: status === 'sending' ? null : (row.retryAt ?? prev.retryAt ?? null),
-    status,
-    at: stampNow(),
-    text: row.text ?? prev.text ?? null,
-    error: error ? String(error) : null,
-  }
-  state.deliveries = deliveries
+  const deliveries = { ...(st.deliveries ?? {}) }, prev = deliveries[key] ?? {}
+  const attempts = (prev.attempts ?? 0) + (status === 'sending' ? 1 : 0)
+  const a = { key, rootSessionId: st.rootSessionId ?? null, projectId: row.projectId ?? prev.projectId ?? null }
+  const childSessionId = row.childId ?? row.childSessionId ?? prev.childSessionId ?? null
+  const lastEventSeq = row.lastSeq ?? row.lastEventSeq ?? prev.lastEventSeq ?? null
+  const b = { childSessionId, lastEventSeq, taskId: row.taskId ?? prev.taskId ?? null }
+  const messageId = row.messageId ?? prev.messageId ?? randomUUID()
+  const c = { messageId, origin: row.origin ?? prev.origin ?? 'codenow', attempts, retryable: row.retryable ?? false }
+  const retryAt = status === 'sending' ? null : (row.retryAt ?? prev.retryAt ?? null)
+  const d = { retryAt, status, at: stampNow(), text: row.text ?? prev.text ?? null, error: error ? String(error) : null }
+  deliveries[key] = merge(prev, a, b, c, d)
+  st.deliveries = deliveries
   return deliveries[key]
 }
 
-function eventTime(value) {
-  return typeof value === 'number' ? value : Date.parse(value)
+const putMsg = (map, row, time, status) => (map.set(row.id, { id: row.id, source: row.source, time: eventTime(time), status }), undefined)
+function spliceReceipt(splice, queues, messages, time) {
+  const queue = queues[splice?.target], start = splice?.start, count = splice?.removedCount ?? 0
+  const qlen = queue?.length ?? -1
+  const ok = queue && Number.isSafeInteger(start) && start >= 0 && start + count <= qlen && start <= qlen
+  need(ok && Number.isSafeInteger(count) && count >= 0 && Array.isArray(splice?.inserted), 'invalid-inbox-history')
+  const status = splice.outcome === 'canceled' ? 'canceled' : 'claimed'
+  queue.splice(start, count, ...splice.inserted).forEach((r) => messages.set(r.id, { ...messages.get(r.id), status }))
+  splice.inserted.forEach((r) => {
+    need(typeof r.id === 'string', 'invalid-inbox-message-id')
+    putMsg(messages, r, time, 'sent')
+  })
 }
 
-/** 按宿主持久 inbox splice 回放；领取不等于消费，取消不得自动重放。 */
 export function deliveryReceipts(events) {
-  const queues = { 'next-turn': [], 'next-step': [] }
-  const messages = new Map()
+  const queues = { 'next-turn': [], 'next-step': [] }, messages = new Map()
   for (const event of events) {
-    if (event.type === 'agent/inbox/spliced') {
-      const splice = event.data
-      const queue = queues[splice?.target]
-      const count = splice?.removedCount ?? 0
-      if (!queue || !Number.isSafeInteger(splice.start) || splice.start < 0 || splice.start > queue.length
-        || !Number.isSafeInteger(count) || count < 0 || splice.start + count > queue.length || !Array.isArray(splice.inserted)) throw new Error('invalid-inbox-history')
-      for (const row of queue.splice(splice.start, count, ...splice.inserted)) {
-        const old = messages.get(row.id)
-        messages.set(row.id, { ...old, status: splice.outcome === 'canceled' ? 'canceled' : 'claimed' })
-      }
-      for (const row of splice.inserted) {
-        if (typeof row.id !== 'string') throw new Error('invalid-inbox-message-id')
-        messages.set(row.id, { id: row.id, source: row.source, time: eventTime(event.time), status: 'sent' })
-      }
-    } else if (event.type === 'user/message' && typeof event.data?.id === 'string') {
-      const row = event.data
-      messages.set(row.id, { id: row.id, source: row.source, time: eventTime(event.time), status: 'consumed' })
-    }
+    if (event.type === 'agent/inbox/spliced') spliceReceipt(event.data, queues, messages, event.time)
+    else if (event.type === 'user/message' && typeof event.data?.id === 'string') putMsg(messages, event.data, event.time, 'consumed')
   }
   return messages
 }
@@ -629,64 +540,41 @@ export function deliveryReceipts(events) {
 export function receiptForChild(receipts, child) {
   const ended = eventTime(child.lastEventAt)
   if (!Number.isFinite(ended)) return null
-  return [...receipts.values()].find((row) => row.source?.kind === 'subagent-settled'
-    && safeRoot(row.source.senderSessionId) === safeRoot(child.id) && row.time >= ended) ?? null
+  return [...receipts.values()].find((r) => r.source?.kind === 'subagent-settled' && safeRoot(r.source.senderSessionId) === safeRoot(child.id) && r.time >= ended) ?? null
 }
 
-/** 只有完整、稳定的宿主日志能证明未入箱；不确定时保留 unknown。 */
-export function reconcileDeliveries(state, receipts, now = Date.now()) {
-  for (const row of valuesOf(state.deliveries ?? {})) {
-    if (row.status === 'consumed' || row.status === 'canceled') continue
-    const receipt = row.messageId ? receipts?.get(row.messageId) : null
-    if (receipt) {
-      row.status = receipt.status === 'claimed' ? 'unknown' : receipt.status
-      row.retryable = false
-      row.error = receipt.status === 'claimed' ? '宿主已领取，尚无 user/message；不自动重放' : null
-    } else if (['pending', 'sending', 'unknown', 'failed'].includes(row.status)) {
-      row.retryable = receipts !== null && !!row.messageId
-      row.status = row.retryable ? 'failed' : 'unknown'
-      row.retryAt ??= now + 8000 * Math.min(8, 2 ** (row.attempts ?? 0))
-      row.error = row.retryable ? '完整日志中无入箱证据，可有限重试' : '缺少可靠入箱证据，等待对账'
-    }
+function reconcileRow(row, receipts, now) {
+  if (row.status === 'consumed' || row.status === 'canceled') return
+  const receipt = row.messageId ? receipts?.get(row.messageId) : null
+  if (receipt) {
+    const claimed = receipt.status === 'claimed'
+    return void Object.assign(row, { status: claimed ? 'unknown' : receipt.status, retryable: false, error: claimed ? RETRY_ERR : null })
   }
+  if (!RECONCILE_S.includes(row.status)) return
+  row.retryable = receipts !== null && !!row.messageId
+  row.status = row.retryable ? 'failed' : 'unknown'
+  row.retryAt ??= now + 8000 * Math.min(8, 2 ** (row.attempts ?? 0))
+  row.error = row.retryable ? '完整日志中无入箱证据，可有限重试' : '缺少可靠入箱证据，等待对账'
 }
+export const reconcileDeliveries = (st, receipts, now = Date.now()) =>
+  valuesOf(st.deliveries ?? {}).forEach((r) => reconcileRow(r, receipts, now))
 
-export function projectView(state, extra) {
-  const project = currentProject(state) ?? state?.projects?.at(-1) ?? null
-  const deliveries = valuesOf(state?.deliveries ?? {}).filter((row) => !row.projectId || row.projectId === project?.id)
-  const tasks = project?.tasks ?? []
-  const stages = tasks.map((task) => ({ id: task.id, ...stageOfTask(task, project) }))
-  return {
-    version: AUTONOMY_VERSION,
-    rootSessionId: state?.rootSessionId ?? null,
-    present: extra?.present ?? false,
-    problem: extra?.problem ?? null,
-    stopped: state?.stop ?? null,
-    reconciliationProblem: state?.reconciliationProblem ?? null,
-    project: project
-      ? {
-          id: project.id,
-          objective: project.objective,
-          scope: project.scope,
-          nextAction: project.nextAction,
-          createdAt: project.createdAt,
-          cwd: project.cwd ?? null,
-    cwdSource: project.cwdSource ?? null,
-          deliveredAt: project.deliveredAt,
-          acceptance: project.acceptance ?? [],
-          tasks,
-          stages,
-          questions: project.questions ?? [],
-          openQuestions: openQuestions(project),
-          verifications: project.verifications ?? [],
-          deliverBlockers: project.deliveredAt ? [] : deliverBlockers(project, state),
-        }
-      : null,
-    deliveries: {
-      total: deliveries.length,
-      byStatus: deliveries.reduce((acc, row) => ({ ...acc, [row.status ?? 'unknown']: (acc[row.status ?? 'unknown'] ?? 0) + 1 }), {}),
-      unresolved: deliveries.filter((row) => ['failed', 'unknown', 'canceled'].includes(row.status)),
-    },
-    unmapped: state?.unmapped ?? [],
-  }
+const byStatusOf = (deliveries) =>
+  deliveries.reduce((acc, row) => ((acc[row.status ?? 'unknown'] = (acc[row.status ?? 'unknown'] ?? 0) + 1), acc), {})
+function projView(p, st) {
+  if (!p) return null
+  const tasks = p.tasks ?? [], stages = tasks.map((t) => ({ id: t.id, ...stageOfTask(t, p) }))
+  const a = { id: p.id, objective: p.objective, scope: p.scope, nextAction: p.nextAction, createdAt: p.createdAt }
+  const b = { cwd: p.cwd ?? null, cwdSource: p.cwdSource ?? null, deliveredAt: p.deliveredAt }
+  const c = { acceptance: p.acceptance ?? [], tasks, stages, questions: p.questions ?? [] }
+  const d = { openQuestions: openQuestions(p), verifications: p.verifications ?? [], deliverBlockers: p.deliveredAt ? [] : deliverBlockers(p, st) }
+  return merge(a, b, c, d)
+}
+export function projectView(st, extra) {
+  const p = currentProject(st) ?? st?.projects?.at(-1) ?? null
+  const deliveries = valuesOf(st?.deliveries ?? {}).filter((r) => !r.projectId || r.projectId === p?.id)
+  const unresolved = deliveries.filter((r) => ['failed', 'unknown', 'canceled'].includes(r.status))
+  const deliv = { total: deliveries.length, byStatus: byStatusOf(deliveries), unresolved }
+  const a = { version: AUTONOMY_VERSION, rootSessionId: st?.rootSessionId ?? null, present: extra?.present ?? false }
+  return merge(a, { problem: extra?.problem ?? null, stopped: st?.stop ?? null, reconciliationProblem: st?.reconciliationProblem ?? null, project: projView(p, st), deliveries: deliv, unmapped: st?.unmapped ?? [] })
 }

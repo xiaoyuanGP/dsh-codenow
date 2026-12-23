@@ -157,7 +157,7 @@ Host 端 RPC 前缀 `/codenow`，端点 `state` / `live` / `chat` / `tasks` / `s
 
 ## 宿主版本兼容
 
-CodeNow 0.5.6 适配 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)、[DSH 0.3.0-rc.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3) 与 [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)。插件沿用宿主提供的服务与 React，升级插件无需更改 DSH 发布通道或迁移会话。
+CodeNow 0.6.0 适配 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)、[DSH 0.3.0-rc.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3) 与 [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)。插件沿用宿主提供的服务与 React，升级插件无需更改 DSH 发布通道或迁移会话。
 
 ### 0.3.0-rc.4 适配（2026-12-18）
 
@@ -233,26 +233,34 @@ src/
                # sweep/autonomy/project/setup/selfcheck.ts；native.ts 原生加载器
   client/      # index.ts：面板与 5 个页签（UI 原样迁移）
 native/
-  codenow-core/   # Rust crate（napi-rs，Node-API）：readSessionLines / readSessionLinesStrict
-  prebuilds/<platform>-<arch>/codenow-core.node
+  codenow-core/   # Rust crate（napi-rs，Node-API）：readSessionLines / tailSessionEvents / scanSessionFiles /
+                  # parseUsageLedger 等（见 native/codenow-core/src/*.rs 的 #[napi] 导出）
+  prebuilds/<platform>-<arch>/codenow-core-v2.node（优先加载）与 codenow-core.node
 tests/         # node --test：会话解码、原生差分、策略注入、协调投影、自主协作
-bench/         # 可复现基准：node bench/bench.mjs [--iterations N]
+  property/    # fast-check 属性测试：把每个已修 Bug 写成不变量（docs/bug-properties.md 有矩阵）
+formal/        # Z3 证明（prove.mjs）+ 实现级模型检查；结论见 formal/invariants.md
+docs/          # bug-properties.md：Bug → 属性测试矩阵
+bench/         # 可复现基准：node bench/bench.mjs、bench/bench-100x.mjs
 scripts/build.mjs  # esbuild 打包 host（ESM）与 client（IIFE）
 ```
 
 ```bash
-npm run typecheck   # tsc --noEmit
-npm run build       # 重新生成 index.js / client.js
-npm run selfcheck   # node index.js（26 项自检，只读）
-npm test            # node --test（41 项单测）
-npm run bench       # 基准（只读真实 ~/.dsh）
+npm run typecheck        # tsc --noEmit
+npm run build            # 重新生成 index.js / client.js
+npm run selfcheck        # node index.js（26 项自检，只读）
+npm test                 # node --test（121 项单测 + 属性测试）
+npm run formal           # Z3 证明 + 模型检查（约 5–6 s）
+npm run verify:properties # 变异验证：6/6 属性测试能捕获对应旧 Bug
+npm run bench            # 基准（只读真实 ~/.dsh）
+npm run bench:100x       # 100× 目标判定（复用 bench/lead-bench.json）
+npm run verify:all       # build → typecheck → metrics → test×3 → selfcheck×2 → formal
 ```
 
 原生核心（Rust）：`native/codenow-core` 用 napi-rs 实现会话日志的整段解压、行扫描与事件类型预筛，其余逻辑仍在 JS/TS。开关 `CODENOW_NATIVE=auto|0|1`：`auto`（默认）存在且 ABI 匹配就加载，否则回退 JS；`0` 强制 JS；`1` 强制原生（失败仍回退并在 `~/.dsh/codenow-boot.log` 留痕）。`.node` 缺失、加载失败或 ABI 不符都不阻塞宿主。原生模块更新后需重启宿主（Windows 上已加载的 `.node` 不能覆盖，构建产物先写临时文件再替换）。
 
 ## 生效方式
 
-- 当前桌面 Profile 通过 `link:` 指向本项目。下次启动或重启 DSH 并刷新工作台，即可加载 CodeNow 0.5.6。
+- 当前桌面 Profile 通过 `link:` 指向本项目。下次启动或重启 DSH 并刷新工作台，即可加载 CodeNow 0.6.0。
 - 新版启用 HMR 时，profile 重新组合会识别链接包文件的变化并重载；仅编辑源码是否自动触发，取决于 HMR `root` 是否监听该目录。不要仅凭 `patchReload: live` 推断源码已经生效，也不需要为了本次更新修改其他插件的配置。
 - 如需确认加载，查看 `~/.dsh/codenow-boot.log` 的新时间戳与加载路径。本轮未主动重启用户的 DSH，也未触发其自动派工或会话回收。
 

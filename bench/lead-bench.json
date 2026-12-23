@@ -1,0 +1,539 @@
+{
+  "meta": {
+    "node": "v24.15.0",
+    "cpu": "AMD Ryzen 9 9955HX 16-Core Processor           ",
+    "logicalCores": 32,
+    "platform": "win32-x64",
+    "tz": "Asia/Shanghai",
+    "coldRuns": 7,
+    "metrics": {
+      "coldFirstCallMs": "fresh process, empty caches, median of 7",
+      "warmCachedMs": "2 warmups + median of 9 timed calls (includes plugin caches)"
+    },
+    "timestamp": "2026-12-23T13:07:13.085Z"
+  },
+  "results": {
+    "base-js": {
+      "stateNull": {
+        "coldFirstCallMs": 183.92,
+        "coldAllMs": [
+          365.67,
+          178.65,
+          179.21,
+          180.54,
+          190.94,
+          191.87,
+          183.92
+        ],
+        "warmCachedMs": 23.84
+      },
+      "sessionsFirst": {
+        "coldFirstCallMs": 188.39,
+        "coldAllMs": [
+          188.39,
+          184.85,
+          206.32,
+          192.31,
+          195.03,
+          185.76,
+          180
+        ],
+        "warmCachedMs": 22.24
+      },
+      "sessionsUsage": {
+        "coldFirstCallMs": 196.31,
+        "coldAllMs": [
+          197.34,
+          195.37,
+          196.31,
+          214.82,
+          199.63,
+          186.47,
+          195.47
+        ],
+        "warmCachedMs": 25.6
+      },
+      "usage": {
+        "coldFirstCallMs": 50.56,
+        "coldAllMs": [
+          48.45,
+          50.56,
+          50.94,
+          50.79,
+          47.18,
+          51.7,
+          49.66
+        ],
+        "warmCachedMs": 0.03
+      },
+      "listSessions": {
+        "coldFirstCallMs": 90.43,
+        "coldAllMs": [
+          92.48,
+          88.65,
+          97.63,
+          91.18,
+          90.43,
+          90.36,
+          89.32
+        ],
+        "warmCachedMs": 24.73
+      },
+      "scanChild": {
+        "coldFirstCallMs": 457.87,
+        "coldAllMs": [
+          457.87,
+          435.55,
+          571.12,
+          499.68,
+          417.85,
+          446.29,
+          486.83
+        ],
+        "warmCachedMs": 393.9
+      },
+      "chatBig": {
+        "coldFirstCallMs": 243.3,
+        "coldAllMs": [
+          276.68,
+          250.74,
+          227.76,
+          243.3,
+          253.54,
+          243.08,
+          235.32
+        ],
+        "warmCachedMs": 245.67
+      },
+      "tasksBig": {
+        "coldFirstCallMs": 567.5,
+        "coldAllMs": [
+          616.03,
+          735.23,
+          668.27,
+          542.68,
+          525.16,
+          553.33,
+          567.5
+        ],
+        "warmCachedMs": 0.52
+      },
+      "rpcState": {
+        "coldFirstCallMs": 211.57,
+        "coldAllMs": [
+          204.84,
+          254.42,
+          212.58,
+          235.56,
+          208.9,
+          211.57,
+          199.71
+        ],
+        "warmCachedMs": 26.46
+      },
+      "rpcLive": {
+        "coldFirstCallMs": 0.17,
+        "coldAllMs": [
+          0.17,
+          0.16,
+          0.16,
+          0.18,
+          0.2,
+          0.17,
+          0.17
+        ],
+        "warmCachedMs": 0
+      }
+    },
+    "cur-js": {
+      "stateNull": {
+        "coldFirstCallMs": 176.81,
+        "coldAllMs": [
+          192.84,
+          173.05,
+          175.32,
+          175.92,
+          181.82,
+          176.81,
+          187.71
+        ],
+        "warmCachedMs": 26.09
+      },
+      "sessionsFirst": {
+        "coldFirstCallMs": 182.69,
+        "coldAllMs": [
+          173,
+          178.33,
+          189.95,
+          211.93,
+          191.07,
+          182.69,
+          180.22
+        ],
+        "warmCachedMs": 30.79
+      },
+      "sessionsUsage": {
+        "coldFirstCallMs": 186.33,
+        "coldAllMs": [
+          201.01,
+          189.07,
+          183.84,
+          177.78,
+          195.61,
+          186.33,
+          182.22
+        ],
+        "warmCachedMs": 26.08
+      },
+      "usage": {
+        "coldFirstCallMs": 39.73,
+        "coldAllMs": [
+          38.59,
+          39.2,
+          39.73,
+          40.2,
+          39.41,
+          41.53,
+          39.96
+        ],
+        "warmCachedMs": 0.03
+      },
+      "listSessions": {
+        "coldFirstCallMs": 87.91,
+        "coldAllMs": [
+          89.78,
+          94.18,
+          92.76,
+          87.91,
+          86.63,
+          86.64,
+          84.63
+        ],
+        "warmCachedMs": 25.52
+      },
+      "scanChild": {
+        "coldFirstCallMs": 446.27,
+        "coldAllMs": [
+          470.95,
+          447.94,
+          486.34,
+          440.98,
+          446.27,
+          428.17,
+          445.86
+        ],
+        "warmCachedMs": 342.86
+      },
+      "chatBig": {
+        "coldFirstCallMs": 279.82,
+        "coldAllMs": [
+          290.05,
+          279.82,
+          288.64,
+          269.63,
+          241.68,
+          270.46,
+          321.6
+        ],
+        "warmCachedMs": 236.38
+      },
+      "tasksBig": {
+        "coldFirstCallMs": 635.62,
+        "coldAllMs": [
+          581.49,
+          518.56,
+          563.18,
+          670.37,
+          635.62,
+          647.58,
+          700.81
+        ],
+        "warmCachedMs": 0.42
+      },
+      "rpcState": {
+        "coldFirstCallMs": 199.08,
+        "coldAllMs": [
+          194.75,
+          200.22,
+          216.12,
+          180.66,
+          188.94,
+          199.08,
+          211.08
+        ],
+        "warmCachedMs": 26.82
+      },
+      "rpcLive": {
+        "coldFirstCallMs": 0.08,
+        "coldAllMs": [
+          0.07,
+          0.08,
+          0.07,
+          0.08,
+          0.11,
+          0.08,
+          0.11
+        ],
+        "warmCachedMs": 0
+      }
+    },
+    "cur-native": {
+      "stateNull": {
+        "coldFirstCallMs": 98.93,
+        "coldAllMs": [
+          122.11,
+          102.14,
+          98.09,
+          101.68,
+          98.55,
+          97.46,
+          98.93
+        ],
+        "warmCachedMs": 30.32
+      },
+      "sessionsFirst": {
+        "coldFirstCallMs": 106.73,
+        "coldAllMs": [
+          118.2,
+          104.36,
+          108.95,
+          105.73,
+          111.92,
+          106.73,
+          106.58
+        ],
+        "warmCachedMs": 25.46
+      },
+      "sessionsUsage": {
+        "coldFirstCallMs": 98.39,
+        "coldAllMs": [
+          98.8,
+          98.39,
+          96.29,
+          94.29,
+          97.63,
+          100.89,
+          106.15
+        ],
+        "warmCachedMs": 24.24
+      },
+      "usage": {
+        "coldFirstCallMs": 13.23,
+        "coldAllMs": [
+          12.91,
+          12.88,
+          13.23,
+          14.73,
+          12.76,
+          15.71,
+          15.98
+        ],
+        "warmCachedMs": 0.05
+      },
+      "listSessions": {
+        "coldFirstCallMs": 28.73,
+        "coldAllMs": [
+          28.12,
+          29.14,
+          29.67,
+          28.73,
+          28.1,
+          27.93,
+          32.86
+        ],
+        "warmCachedMs": 20.62
+      },
+      "scanChild": {
+        "coldFirstCallMs": 288.38,
+        "coldAllMs": [
+          314,
+          286.6,
+          288.38,
+          302.51,
+          262.64,
+          300.09,
+          284.18
+        ],
+        "warmCachedMs": 205.05
+      },
+      "chatBig": {
+        "coldFirstCallMs": 359.33,
+        "coldAllMs": [
+          365.08,
+          346.36,
+          344.59,
+          382.46,
+          359.33,
+          365.01,
+          347.68
+        ],
+        "warmCachedMs": 0.3
+      },
+      "tasksBig": {
+        "coldFirstCallMs": 63.35,
+        "coldAllMs": [
+          55.23,
+          56.36,
+          62.26,
+          63.35,
+          67.74,
+          65.25,
+          70.63
+        ],
+        "warmCachedMs": 0.38
+      },
+      "rpcState": {
+        "coldFirstCallMs": 105.13,
+        "coldAllMs": [
+          105.13,
+          110.98,
+          107.35,
+          103.05,
+          100.86,
+          107.85,
+          103.86
+        ],
+        "warmCachedMs": 24.88
+      },
+      "rpcLive": {
+        "coldFirstCallMs": 0.08,
+        "coldAllMs": [
+          0.09,
+          0.08,
+          0.07,
+          0.08,
+          0.1,
+          0.08,
+          0.09
+        ],
+        "warmCachedMs": 0
+      }
+    }
+  },
+  "parity": {
+    "stateNull": {
+      "base==cur-js": false,
+      "base==cur-native": false
+    },
+    "sessionsFirst": {
+      "base==cur-js": true,
+      "base==cur-native": false
+    },
+    "sessionsUsage": {
+      "base==cur-js": true,
+      "base==cur-native": false
+    },
+    "usage": {
+      "base==cur-js": true,
+      "base==cur-native": false
+    },
+    "listSessions": {
+      "base==cur-js": true,
+      "base==cur-native": true
+    },
+    "scanChild": {
+      "base==cur-js": true,
+      "base==cur-native": true
+    },
+    "chatBig": {
+      "base==cur-js": true,
+      "base==cur-native": true
+    },
+    "tasksBig": {
+      "base==cur-js": true,
+      "base==cur-native": true
+    },
+    "rpcState": {
+      "base==cur-js": false,
+      "base==cur-native": false
+    },
+    "rpcLive": {
+      "base==cur-js": true,
+      "base==cur-native": true
+    }
+  },
+  "speedupBaseToCurJs": {
+    "stateNull": {
+      "cold": 1.04,
+      "warm": 0.91
+    },
+    "sessionsFirst": {
+      "cold": 1.03,
+      "warm": 0.72
+    },
+    "sessionsUsage": {
+      "cold": 1.05,
+      "warm": 0.98
+    },
+    "usage": {
+      "cold": 1.27,
+      "warm": 1
+    },
+    "listSessions": {
+      "cold": 1.03,
+      "warm": 0.97
+    },
+    "scanChild": {
+      "cold": 1.03,
+      "warm": 1.15
+    },
+    "chatBig": {
+      "cold": 0.87,
+      "warm": 1.04
+    },
+    "tasksBig": {
+      "cold": 0.89,
+      "warm": 1.24
+    },
+    "rpcState": {
+      "cold": 1.06,
+      "warm": 0.99
+    },
+    "rpcLive": {
+      "cold": 2.13,
+      "warm": 0
+    }
+  },
+  "speedupBaseToNative": {
+    "stateNull": {
+      "cold": 1.86,
+      "warm": 0.79
+    },
+    "sessionsFirst": {
+      "cold": 1.77,
+      "warm": 0.87
+    },
+    "sessionsUsage": {
+      "cold": 2,
+      "warm": 1.06
+    },
+    "usage": {
+      "cold": 3.82,
+      "warm": 0.6
+    },
+    "listSessions": {
+      "cold": 3.15,
+      "warm": 1.2
+    },
+    "scanChild": {
+      "cold": 1.59,
+      "warm": 1.92
+    },
+    "chatBig": {
+      "cold": 0.68,
+      "warm": 818.9
+    },
+    "tasksBig": {
+      "cold": 8.96,
+      "warm": 1.37
+    },
+    "rpcState": {
+      "cold": 2.01,
+      "warm": 1.06
+    },
+    "rpcLive": {
+      "cold": 2.13,
+      "warm": 0
+    }
+  }
+}

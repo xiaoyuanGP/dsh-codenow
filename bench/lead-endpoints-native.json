@@ -1,0 +1,123 @@
+{
+  "nativeMode": "auto",
+  "freshProcessColdMs": {
+    "base": {
+      "stateNull": 264.562,
+      "stateRoot": 266.161,
+      "sessionsFirst": 289.129,
+      "sessionsQuery": 783.235,
+      "usage": 68.314,
+      "listSessions": 126.212,
+      "scanChild": 606.186,
+      "rpcState": 316.649,
+      "rpcLive": 0.361
+    },
+    "current": {
+      "stateNull": 717.005,
+      "stateRoot": 299.645,
+      "sessionsFirst": 265.76,
+      "sessionsQuery": 706.982,
+      "usage": 60.704,
+      "listSessions": 133.231,
+      "scanChild": 579.458,
+      "rpcState": 359.11,
+      "rpcLive": 0.157
+    }
+  },
+  "warm": {
+    "base": {
+      "stateNull": {
+        "coldMs": 386.24,
+        "warmMedianMs": 57.844,
+        "warmMinMs": 53.147
+      },
+      "stateRoot": {
+        "coldMs": 55.62,
+        "warmMedianMs": 47.791,
+        "warmMinMs": 44.189
+      },
+      "sessionsFirst": {
+        "coldMs": 49.75,
+        "warmMedianMs": 49.146,
+        "warmMinMs": 44.722
+      },
+      "sessionsQuery": {
+        "coldMs": 565.16,
+        "warmMedianMs": 61.221,
+        "warmMinMs": 55.611
+      },
+      "usage": {
+        "coldMs": 0.18,
+        "warmMedianMs": 0.031,
+        "warmMinMs": 0.029
+      },
+      "listSessions": {
+        "coldMs": 63.94,
+        "warmMedianMs": 52.599,
+        "warmMinMs": 45.564
+      },
+      "scanChild": {
+        "coldMs": 757.52,
+        "warmMedianMs": 690.062,
+        "warmMinMs": 642.104
+      },
+      "rpcState": {
+        "coldMs": 269.86,
+        "warmMedianMs": 142.044,
+        "warmMinMs": 108.813
+      },
+      "rpcLive": {
+        "coldMs": 0.33,
+        "warmMedianMs": 0.004,
+        "warmMinMs": 0.003
+      }
+    },
+    "current": {
+      "stateNull": {
+        "coldMs": 311.55,
+        "warmMedianMs": 44.775,
+        "warmMinMs": 41.499
+      },
+      "stateRoot": {
+        "coldMs": 44.77,
+        "warmMedianMs": 43.225,
+        "warmMinMs": 38.773
+      },
+      "sessionsFirst": {
+        "coldMs": 38.7,
+        "warmMedianMs": 37.138,
+        "warmMinMs": 36.585
+      },
+      "sessionsQuery": {
+        "coldMs": 475.88,
+        "warmMedianMs": 51.694,
+        "warmMinMs": 46.47
+      },
+      "usage": {
+        "coldMs": 0.12,
+        "warmMedianMs": 0.02,
+        "warmMinMs": 0.019
+      },
+      "listSessions": {
+        "coldMs": 36.92,
+        "warmMedianMs": 36.298,
+        "warmMinMs": 35.213
+      },
+      "scanChild": {
+        "coldMs": 511.68,
+        "warmMedianMs": 656.255,
+        "warmMinMs": 612.652
+      },
+      "rpcState": {
+        "coldMs": 164.93,
+        "warmMedianMs": 72.218,
+        "warmMinMs": 64.998
+      },
+      "rpcLive": {
+        "coldMs": 0.19,
+        "warmMedianMs": 0.003,
+        "warmMinMs": 0.002
+      }
+    }
+  }
+}

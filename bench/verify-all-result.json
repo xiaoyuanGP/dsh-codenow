@@ -1,0 +1,154 @@
+{
+  "ok": true,
+  "formalOk": true,
+  "strictSize": false,
+  "skipBuild": false,
+  "durationMs": 34689,
+  "root": "D:\\source code\\极源科技Dsh插件\\dsh-codenow",
+  "metrics": {
+    "baseline": {
+      "files": 17,
+      "nloc": 7384,
+      "bytes": 291321,
+      "statements": 4140,
+      "gzipBytes": 86667,
+      "sourceLines": 6190
+    },
+    "current": {
+      "files": 17,
+      "nloc": 6865,
+      "bytes": 282763,
+      "statements": 3951,
+      "gzipBytes": 90850,
+      "sourceLines": 5140
+    },
+    "nlocReduction": 0.07028710725893825,
+    "statementReduction": 0.04565217391304348,
+    "bytesReduction": 0.029376529670020357,
+    "halfMet": {
+      "nloc": false,
+      "statements": false,
+      "bytes": false
+    },
+    "strictSizeApplied": false
+  },
+  "steps": [
+    {
+      "name": "build",
+      "command": "npm run build",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 415,
+      "summary": "exit 0",
+      "tail": "> dsh-codenow@0.5.6 build\n> node scripts/build.mjs\n  index.js  186.5kb\nDone in 12ms\n  client.js  86.1kb\nDone in 5ms"
+    },
+    {
+      "name": "typecheck",
+      "command": "npm run typecheck",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 428,
+      "summary": "exit 0",
+      "tail": "> dsh-codenow@0.5.6 typecheck\n> tsc --noEmit"
+    },
+    {
+      "name": "metrics",
+      "command": "node scripts/code-metrics.mjs --json",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 680,
+      "summary": "nloc 7.0% / stmts 4.6% / bytes 2.9%（阈值仅供参考）",
+      "tail": "      \"statements\": 126,\n      \"gzipBytes\": 1997,\n      \"sourceLines\": 124\n    },\n    {\n      \"file\": \"src/host/util.ts\",\n      \"nloc\": 50,\n      \"bytes\": 2260,\n      \"statements\": 48,\n      \"gzipBytes\": 952,\n      \"sourceLines\": 59\n    }\n  ]\n}\n{\"baseline\":{\"files\":17,\"nloc\":7384,\"bytes\":291321,\"statements\":4140,\"gzipBytes\":86667,\"sourceLines\":6190},\"current\":{\"files\":17,\"nloc\":6865,\"bytes\":282763,\"statements\":3951,\"gzipBytes\":90850,\"sourceLines\":5140}}",
+      "thresholds": {
+        "baseline": {
+          "files": 17,
+          "nloc": 7384,
+          "bytes": 291321,
+          "statements": 4140,
+          "gzipBytes": 86667,
+          "sourceLines": 6190
+        },
+        "current": {
+          "files": 17,
+          "nloc": 6865,
+          "bytes": 282763,
+          "statements": 3951,
+          "gzipBytes": 90850,
+          "sourceLines": 5140
+        },
+        "nlocReduction": 0.07028710725893825,
+        "statementReduction": 0.04565217391304348,
+        "bytesReduction": 0.029376529670020357,
+        "halfMet": {
+          "nloc": false,
+          "statements": false,
+          "bytes": false
+        },
+        "strictSizeApplied": false
+      }
+    },
+    {
+      "name": "test-CODENOW_NATIVE=auto",
+      "command": "npm test",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 4848,
+      "summary": "CODENOW_NATIVE=auto pass=121 fail=0",
+      "tail": "ℹ tests 121\nℹ pass 121\nℹ fail 0\nℹ duration_ms 4489.193\nℹ tests 121\nℹ suites 0\nℹ pass 121\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 4489.193"
+    },
+    {
+      "name": "test-CODENOW_NATIVE=0",
+      "command": "npm test",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 4758,
+      "summary": "CODENOW_NATIVE=0 pass=121 fail=0",
+      "tail": "ℹ tests 121\nℹ pass 121\nℹ fail 0\nℹ duration_ms 4343.0873\nℹ tests 121\nℹ suites 0\nℹ pass 121\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 4343.0873"
+    },
+    {
+      "name": "test-CODENOW_NATIVE=1",
+      "command": "npm test",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 5241,
+      "summary": "CODENOW_NATIVE=1 pass=121 fail=0",
+      "tail": "ℹ tests 121\nℹ pass 121\nℹ fail 0\nℹ duration_ms 4883.3502\nℹ tests 121\nℹ suites 0\nℹ pass 121\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 4883.3502"
+    },
+    {
+      "name": "selfcheck-CODENOW_NATIVE=auto",
+      "command": "node index.js",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 5476,
+      "summary": "codenow 自检：26 通过 / 0 跳过 / 0 失败（home=C:\\Users\\16520\\.dsh）",
+      "tail": "未验证：parentUnknown（真实数据未覆盖）\n未验证：modeUnknown（真实数据未覆盖）\n未验证：tailUnsettled（真实数据未覆盖）\n未验证：oneShot（真实数据未覆盖）\ncodenow 自检：26 通过 / 0 跳过 / 0 失败（home=C:\\Users\\16520\\.dsh）"
+    },
+    {
+      "name": "selfcheck-CODENOW_NATIVE=0",
+      "command": "node index.js",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 7176,
+      "summary": "codenow 自检：26 通过 / 0 跳过 / 0 失败（home=C:\\Users\\16520\\.dsh）",
+      "tail": "未验证：parentUnknown（真实数据未覆盖）\n未验证：modeUnknown（真实数据未覆盖）\n未验证：tailUnsettled（真实数据未覆盖）\n未验证：oneShot（真实数据未覆盖）\ncodenow 自检：26 通过 / 0 跳过 / 0 失败（home=C:\\Users\\16520\\.dsh）"
+    },
+    {
+      "name": "formal",
+      "command": "node formal/prove.mjs",
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 5662,
+      "summary": "exit 0",
+      "tail": "[Z3 proved] validCivil-month-4 — validCivil(y,4,d) ⇔ 1 ≤ d ≤ dimOf(4) :: 14 ms\n[Z3 proved] validCivil-month-5 — validCivil(y,5,d) ⇔ 1 ≤ d ≤ dimOf(5) :: 14 ms\n[Z3 proved] validCivil-month-6 — validCivil(y,6,d) ⇔ 1 ≤ d ≤ dimOf(6) :: 13 ms\n[Z3 proved] validCivil-month-7 — validCivil(y,7,d) ⇔ 1 ≤ d ≤ dimOf(7) :: 13 ms\n[Z3 proved] validCivil-month-8 — validCivil(y,8,d) ⇔ 1 ≤ d ≤ dimOf(8) :: 14 ms\n[Z3 proved] validCivil-month-9 — validCivil(y,9,d) ⇔ 1 ≤ d ≤ dimOf(9) :: 14 ms\n[Z3 proved] validCivil-month-10 — validCivil(y,10,d) ⇔ 1 ≤ d ≤ dimOf(10) :: 13 ms\n[Z3 proved] validCivil-month-11 — validCivil(y,11,d) ⇔ 1 ≤ d ≤ dimOf(11) :: 14 ms\n[Z3 proved] validCivil-month-12 — validCivil(y,12,d) ⇔ 1 ≤ d ≤ dimOf(12) :: 14 ms\n[CHECK pass] dayStartOf-exhaustive — dayStartOf：合法公历 ⇔ 非 null，返回本地 (y,m,d) 零点（0 点夏令时空隙日允许 01:00） :: 3720000 cases :: 2303 ms\n[CHECK pass] dayKeyMs-exhaustive — dayKeyMs：合法公历 ⇔ 非 null，返回 UTC (y,m,d) 零点毫秒，且单调 :: 3720000 cases :: 2421 ms\n[CHECK pass] safeRoot-shape-idempotent — safeRoot：输出要么 null 要么 /^session-[A-Za-z0-9_-]{1,128}$/，且幂等 :: 602 cases :: 1 ms\n[CHECK pass] chatLimit-range — chatLimit：整数 1..500；布尔/null/空白/非整数按规则默认 50 :: 527 cases :: 1 ms\n[CHECK pass] taskStageOf-table — taskStageOf：状态机真值表逐格一致，liveCount=null 绝不判 stalled :: 120 cases :: 0 ms\n[CHECK pass] toCoordination-revision-monotone — toCoordination：同 id 任务取最大 revision；结果中不存在 status=deleted :: 328 cases :: 1 ms\n[CHECK pass] planSweep-partition — planSweep：candidates + ΣexcludedBy = scanned，候选 ≠ live（归一化后） :: 300 cases :: 2 ms\n[CHECK pass] decideContinuation-guards — decideContinuation：child-turn deliver 只对 tailType=turn/end 的 child 成立 :: 150 cases :: 1 ms\n证明：15/15 条 proved；模型检查：8/8 条通过（7442027 cases）；用时 5416 ms\n结果写入 D:\\source code\\极源科技Dsh插件\\dsh-codenow\\formal\\proof-results.json\n         D:\\source code\\极源科技Dsh插件\\dsh-codenow\\formal\\model-check-results.json"
+    },
+    {
+      "name": "bench",
+      "command": "node bench/bench-100x.mjs",
+      "status": "NOT_RUN",
+      "exitCode": null,
+      "durationMs": 0,
+      "summary": "默认不运行（传 --bench 开启）",
+      "tail": ""
+    }
+  ]
+}

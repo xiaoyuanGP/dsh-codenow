@@ -10,6 +10,9 @@
 //! - 失败一律返回 JS Error（不 panic 跨 FFI，不 abort 宿主）。
 
 use napi_derive::napi;
+
+mod scan;
+mod ledger;
 use rayon::prelude::*;
 use std::collections::HashSet;
 use std::fs;
@@ -228,85 +231,14 @@ pub fn decode_length_parallel(file: String) -> napi::Result<u32> {
 /// 由 JS 侧 `JSON.parse` 逐行解析（V8 的解析器比 serde_json::Value 快得多）。
 #[napi(js_name = "readSessionLines")]
 pub fn read_session_lines(file: String, types: Option<Vec<String>>) -> napi::Result<String> {
-    let buf = fs::read(&file).map_err(|e| napi::Error::from_reason(format!("read {file}: {e}")))?;
-    let covered = frame_ranges(&buf).last().map(|r| r.1).unwrap_or(0);
-    if covered != buf.len() {
-        return Err(napi::Error::from_reason(format!("session 日志在字节 {covered} 处断裂")));
-    }
-    let text = decode_all_parallel(&buf).map_err(napi::Error::from_reason)?;
-    let set: Option<HashSet<String>> = types.map(|v| v.into_iter().collect());
-    let mut out = String::with_capacity(text.len() / 4);
-    let mut first = true;
-    for line in text.split(|&b| b == b'\n') {
-        if is_blank(line) {
-            continue;
-        }
-        if let Some(set) = &set {
-            if line.starts_with(b"{\"type\":\"") {
-                let pos = line[9..].iter().position(|&c| c == b'"');
-                match pos {
-                    Some(p) => {
-                        let t = std::str::from_utf8(&line[9..9 + p]).unwrap_or("");
-                        if !set.contains(t) {
-                            continue;
-                        }
-                    }
-                    None => {} // 没找到收尾引号：交给 JS 整行解析后再判定
-                }
-            }
-        }
-        if !first {
-            out.push('\n');
-        }
-        first = false;
-        match std::str::from_utf8(line) {
-            Ok(s) => out.push_str(s),
-            Err(_) => continue, // 非法 UTF-8 行 JS 侧 JSON.parse 也会失败，跳过
-        }
-    }
-    Ok(out)
+    scan::read_lines(&file, types, false)
 }
 
 /// 与 `readSessionLines` 相同，但**每一行非空行都必须是合法 JSON**，否则报错。
 /// 给 `readLeadReceipts` 用：只有完整、稳定的日志才能证明消息未入箱（与旧 JS 的 `JSON.parse` 抛错→null 一致）。
 #[napi(js_name = "readSessionLinesStrict")]
 pub fn read_session_lines_strict(file: String, types: Option<Vec<String>>) -> napi::Result<String> {
-    let buf = fs::read(&file).map_err(|e| napi::Error::from_reason(format!("read {file}: {e}")))?;
-    let covered = frame_ranges(&buf).last().map(|r| r.1).unwrap_or(0);
-    if covered != buf.len() {
-        return Err(napi::Error::from_reason(format!("session 日志在字节 {covered} 处断裂")));
-    }
-    let text = decode_all_parallel(&buf).map_err(napi::Error::from_reason)?;
-    let set: Option<HashSet<String>> = types.map(|v| v.into_iter().collect());
-    let mut out = String::with_capacity(text.len() / 4);
-    let mut first = true;
-    for line in text.split(|&b| b == b'\n') {
-        if is_blank(line) {
-            continue;
-        }
-        // 严格校验：任何一行不是合法 JSON 都视为日志不可信。
-        serde_json::from_slice::<serde::de::IgnoredAny>(line)
-            .map_err(|e| napi::Error::from_reason(format!("invalid json line: {e}")))?;
-        if let Some(set) = &set {
-            if line.starts_with(b"{\"type\":\"") {
-                if let Some(p) = line[9..].iter().position(|&c| c == b'"') {
-                    let t = std::str::from_utf8(&line[9..9 + p]).unwrap_or("");
-                    if !set.contains(t) {
-                        continue;
-                    }
-                }
-            }
-        }
-        if !first {
-            out.push('\n');
-        }
-        first = false;
-        match std::str::from_utf8(line) {
-            Ok(s) => out.push_str(s),
-            Err(_) => return Err(napi::Error::from_reason("invalid utf8 line".to_string())),
-        }
-    }
-    Ok(out)
+    scan::read_lines(&file, types, true)
 }
 
 /// ABI 版本号；加载器用它确认 JS 与原生模块匹配。
@@ -322,5 +254,6 @@ pub fn frame_coverage(file: String) -> napi::Result<u32> {
     let ranges = frame_ranges(&buf);
     Ok(ranges.last().map(|r| r.1 as u32).unwrap_or(0))
 }
+
 
 
