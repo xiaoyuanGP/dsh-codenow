@@ -157,7 +157,18 @@ Host 端 RPC 前缀 `/codenow`，端点 `state` / `live` / `chat` / `tasks` / `s
 
 ## 宿主版本兼容
 
-CodeNow 0.6.0 适配 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)、[DSH 0.3.0-rc.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3) 与 [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)。插件沿用宿主提供的服务与 React，升级插件无需更改 DSH 发布通道或迁移会话。
+CodeNow 0.6.1 适配 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)、[DSH 0.3.0-rc.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)、[DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4) 与 [DSH 0.3.0-rc.5](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.5)。插件沿用宿主提供的服务与 React，升级插件无需更改 DSH 发布通道或迁移会话。
+
+### 0.3.0-rc.5 适配（2026-12-25）
+
+- **差异极小**。rc.4 → rc.5 对 npm 上两个版本的完整依赖树（630 个包）逐文件做 SHA-256 比对：42,068 个文件里只有 38 个变化，落在 10 个包上；其余 620 个包除 `package.json` 的版本/依赖串外逐字节一致。
+  - 仅版本/构建标签字符串：`dsh-client-modules`（commit `63fc956` → `2166715`）、`dsh-client-ui-connectors`、`dsh-client-ui-settings-account`、`dsh-client-ui-settings-general`、`dsh-client-ui-sidebar`（`localBuildVersion` 变为 `0.3.0-rc.5-2166715`）、`dsh-timeline`、`dsh-exec-host`（daemon 握手里的 version 串）；
+  - `dsh-cua-windows`：原生二进制按 rc.5 重建（`cua-helper.json` 的 buildKey / commit 及配套 DLL、EXE、PDB 变化）；
+  - `dsh-client-ui-tool`：终端卡片模型 `shellCall` 的 one-shot 判定不再限定 `bash`（`pwsh` 一视同仁），`isSpilledShellCall` 改名 `isStatuslessShellCall` 并新增 `PROMOTED_MARKER` 识别「前台命令超时转后台」的结果标记，只影响宿主自己的终端工具卡片渲染；
+  - `dsh-tool-pwsh`：`description` 在执行期改为可选（模型 schema 仍为 required，`apply` 末尾把 `required: ['description', 'command']` 补回），未传时不再写 `content` / `description`，只影响宿主自己的 pwsh 工具。
+- **插件无需改逻辑**。插件依赖的宿主服务包（`dsh-tools`、`dsh-system-prompt`、`dsh-agent`、`dsh-agent-team`、`dsh-web-app`、`dsh-host-webserver`、`dsh-client-connection`、`dsh-client-ui-slots`、`dsh-agent-loop`、`dsh-session-projection-cache`、`dsh-session-format-v3-to-v4`、`dsh-base` 等 15 个包）的 `lib/` 与资源文件与 rc.4 逐字节一致；插件不依赖 `dsh-client-ui-tool`、`dsh-tool-pwsh`、`dsh-cua-windows`，`conversation.session.header.actions` / `sidebar.panellist` 插槽与 `chat` 预设 `allow` 白名单均未变化。
+- 本次未改插件逻辑、未新增断言；自检 26 项全过，121 项测试在 `CODENOW_NATIVE=auto/0/1` 三种模式下全过，formal 证明通过。
+- 测试基线入库：`tests/client-equivalence.test.mjs` 的基线 bundle 原先只在本机 `.codenow-backup-20261223-164552/` 里（已被 `.gitignore` 排除），仓库克隆后跑测试会找不到基线。现把 v0.5.6 原样的 `client.js`（98,307 字节）放进 `tests/fixtures/baseline-client.js`，测试优先读它，旧的备份路径仍作后备。
 
 ### 0.3.0-rc.4 适配（2026-12-18）
 
@@ -260,7 +271,7 @@ npm run verify:all       # build → typecheck → metrics → test×3 → selfc
 
 ## 生效方式
 
-- 当前桌面 Profile 通过 `link:` 指向本项目。下次启动或重启 DSH 并刷新工作台，即可加载 CodeNow 0.6.0。
+- 当前桌面 Profile 通过 `link:` 指向本项目。下次启动或重启 DSH 并刷新工作台，即可加载 CodeNow 0.6.1。
 - 新版启用 HMR 时，profile 重新组合会识别链接包文件的变化并重载；仅编辑源码是否自动触发，取决于 HMR `root` 是否监听该目录。不要仅凭 `patchReload: live` 推断源码已经生效，也不需要为了本次更新修改其他插件的配置。
 - 如需确认加载，查看 `~/.dsh/codenow-boot.log` 的新时间戳与加载路径。本轮未主动重启用户的 DSH，也未触发其自动派工或会话回收。
 

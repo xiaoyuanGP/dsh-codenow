@@ -12,6 +12,7 @@ const TMP_DIR = path.join(os.tmpdir(), 'cn-work', 'client')
 const CANDIDATE_BUNDLE = path.join(TMP_DIR, 'client.new.js')
 const BASELINE_BUNDLE = (() => {
   const candidates = [
+    path.join(ROOT, 'tests', 'fixtures', 'baseline-client.js'),
     path.join(ROOT, '.codenow-backup-20261223-164552', 'client.js'),
     path.resolve(ROOT, '..', '.codenow-backup-20261223-164552', 'client.js'),
   ]
