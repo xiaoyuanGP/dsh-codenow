@@ -157,7 +157,26 @@ Host 端 RPC 前缀 `/codenow`，端点 `state` / `live` / `chat` / `tasks` / `s
 
 ## 宿主版本兼容
 
-CodeNow 0.6.1 适配 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)、[DSH 0.3.0-rc.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)、[DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4) 与 [DSH 0.3.0-rc.5](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.5)。插件沿用宿主提供的服务与 React，升级插件无需更改 DSH 发布通道或迁移会话。
+CodeNow 0.6.2 适配 [DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)、[DSH 0.3.0-rc.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)、[DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)、[DSH 0.3.0-rc.5](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.5) 与 [DSH 0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)。插件沿用宿主提供的服务与 React，升级插件无需更改 DSH 发布通道或迁移会话。
+
+### 0.4.0-rc.1 适配（2026-12-29）
+
+- **版本跨度大，但插件用到的宿主 API 全部保持兼容**。rc.5（0.3.0-rc.5）→ rc.1（0.4.0-rc.1）对 npm 上两个版本的依赖树逐文件做 SHA-256 比对（排除 `.map` 与 `package.json`）：`@deepseek-ai` 388 个包中有 345 个发生变化、3,923 个文件不同；新增 11 个包（`dsh-auxiliary-model`、`dsh-client-commands`、`dsh-client-input-trigger`、`dsh-client-ui-code-viewer`、`dsh-client-ui-worktree`、`dsh-exec-host-policy`、`dsh-progress-updates`、`dsh-session-environment`、`dsh-session-search`、`dsh-session-search-sqlite`、`dsh-util-text-detection`），移除 8 个包（`dsh-agent-tool-presentation`、`dsh-client-ui-workflow-run`、`dsh-experimental-ralph-bundle`、`dsh-tool-exec-host`、`dsh-tool-ralph`、`dsh-tool-workflow`、`dsh-workflow`、`dsh-workflow-ptc`）。
+- **逐项核对（插件用到的宿主接口）**：
+  - `dsh-host-webserver`：`WebRoute { kind: 'exact' | 'prefix', path, handler(req, res, peer?), auth?: WebAuthenticationRule }`、`WebAuthPolicy = 'anonymous' | 'required' | 'deny'`、`register(route)` 不变；
+  - `dsh-client-connection`：`connection.admit(request): PeerAdmission`、`PeerAdmission = { peer } | { rejection: 401 | 403 | 503 }`、`peer.principal` 不变；客户端 `connection.rpc.call(channel, endpoint, payload)` 不变；
+  - `dsh-tools`：`register(tool)`、`get(name, scope?)`、`getRegistration(name, scope?)`、`getAll(scope?)` 不变；`ToolDefinition` 的 `parameters` / `output { schema, render }` / `execute(args, exec)` / `isConcurrencySafe(args)` 字段不变；
+  - `dsh-system-prompt`：`section(section)`、`PromptSection { name, order, text: string | ((context: AssembleContext) => string), interpolate?, complete?, … }`、`AssembleContext { session?, scope?, signal? }` 不变，`dsh-agent` 对 `AssembleContext.agent?: Agent` 的模块扩展仍在；
+  - `dsh-agent`：`AgentRegistry.get(id)` / `list()`、`Agent.session`、`Agent.ctx`、`followup`、`steer` 不变；
+  - `dsh-subagent`：`SubagentRuntime.rootOf(caller: Agent): Agent`、`namesOf(agent: Agent): SubagentMemberNames` 不变；
+  - `dsh-agent-team`：`isEnabled`、`createTask`、`getTask`、`listTasks`、`updateTask` 不变；`tryMembership` / `listMembers` 在 rc.5 与 rc.1 的 `lib/` 里都不存在（插件早已改为优先用 `subagents` 的 `rootOf` / `namesOf`，`hostCapabilities()` 会如实报 false）；
+  - `dsh-session-projection-cache`：`version` / `CheckpointRow { ver, seq, val }` / `rows` / `formatVersion` 形状不变；`dsh-session` 的 `SESSION_FORMAT_VERSION = 4` 不变；
+  - `dsh-package-manifest`：`DshClientManifest { platform: string, inject?: string[], immediately?: boolean }` 不变；客户端 bundle 仍经 `window.__ModuleLoader__.load({ id, factory(require) })` 注册；
+  - `dsh-client-ui-slots`：`lib/` 只有 `.map` 文件变化，插槽 API 不变；`conversation.session.header.actions`、`sidebar.panellist` 插槽名在 rc.1 的 `dsh-client-ui-conversation` / `dsh-client-ui-sidebar` 中仍在；
+  - `dsh-tool-agent-team`：`team_task_create` / `team_task_list` / `team_task_get` / `team_task_update` 四个工具名不变；
+  - 会话事件类型：`user/message`、`assistant/message`、`turn/end`、`team/task`、`team/member`、`tool/call`、`todo/write`、`subagent/descriptor`、`subagent/catalog`、`team/mode` 在 rc.1 中全部仍在。
+- **宿主组合层有调整，不影响插件**：`dsh-base` / `dsh-web-app` 的 `cordis.patch.yml` 新增 `session-search-sqlite`、`auxiliary-model`、`session-environment`、`progress-updates` 等行，移除 `workflow-ptc` / `tool-workflow` 等行；`presets/chat.patch.yml` 与 `presets/minimal.patch.yml` 逐字节一致（`chat` 预设的 `tool-registry-native allow: [web_search, web_fetch]` 未变）；`presets/standard.patch.yml`、`ptc.patch.yml`、`cordis.patch.yml` 去掉 `delegation`（`workflowEngine: true`）、加入 `progress-updates`，`tool-subagent` / `tool-subagent-fork` 两行不变；`dsh-app-boot` 的 patch `insert` 机制不变，插件 `cordis.patch.yml` 照常生效。
+- 本次未改插件逻辑、未新增断言；`node scripts/build.mjs` 产物与之前逐字节相同（`index.js` 192,577 B、`client.js` 88,168 B），`npm run typecheck` 通过，`npm test` 121/121 在 `CODENOW_NATIVE=auto/0/1` 三种模式下全过，`node index.js` 自检 25 通过 / 1 跳过 / 0 失败（`CODENOW_NATIVE=0` 时 26 通过 / 0 跳过 / 0 失败；跳过项是「大文件尾部解码与全量解码逐字节一致」：当前最大会话 8 MB 尾部窗口在 `limit=500` 时攒不够 500 条消息，chat 会按设计回落全量路径），`npm run formal` 15/15 条证明 + 8/8 条模型检查通过。
 
 ### 0.3.0-rc.5 适配（2026-12-25）
 
@@ -271,7 +290,7 @@ npm run verify:all       # build → typecheck → metrics → test×3 → selfc
 
 ## 生效方式
 
-- 当前桌面 Profile 通过 `link:` 指向本项目。下次启动或重启 DSH 并刷新工作台，即可加载 CodeNow 0.6.1。
+- 当前桌面 Profile 通过 `link:` 指向本项目。下次启动或重启 DSH 并刷新工作台，即可加载 CodeNow 0.6.2。
 - 新版启用 HMR 时，profile 重新组合会识别链接包文件的变化并重载；仅编辑源码是否自动触发，取决于 HMR `root` 是否监听该目录。不要仅凭 `patchReload: live` 推断源码已经生效，也不需要为了本次更新修改其他插件的配置。
 - 如需确认加载，查看 `~/.dsh/codenow-boot.log` 的新时间戳与加载路径。本轮未主动重启用户的 DSH，也未触发其自动派工或会话回收。
 
